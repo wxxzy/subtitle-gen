@@ -58,6 +58,9 @@ bench_result.json
 
 # ============ 本地素材（可能是版权内容，不公开） ============
 xhs_subs/
+# 测试素材目录：只保留说明文件，内容不入库
+samples/*
+!samples/README.md
 *.srt
 *.vtt
 *.ass

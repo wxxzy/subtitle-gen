@@ -31,15 +31,32 @@
 
 ## 一、30 秒上手
 
+### 系统要求
+
+| 平台 | 支持 | GPU 加速 | 说明 |
+|---|---|---|---|
+| **Windows** 10/11 | ✅ 完整 | ✅ CUDA | 主力开发平台，功能最全 |
+| **macOS**（Apple Silicon / Intel） | ✅ 可用 | ❌ 仅 CPU | 见下方 [macOS 说明](#macos-怎么用) |
+| **Linux** | ⚠️ 理论可用 | ✅ CUDA | 未实测，脚本需自行适配 |
+
+> 核心功能（识别、断句、翻译、去字幕、格式输出）**全部跨平台**，
+> 因为是纯 Python + ffmpeg。差异只在启动脚本和 GPU 加速。
+
+---
+
 ### 图形界面（推荐，不用记参数）
 
-双击 **`启动界面.bat`**。拖入文件 → 点「开始生成」，完事。
+**Windows**：双击 **`启动界面.bat`**。拖入文件 → 点「开始生成」，完事。
+
+**macOS**：双击 **`scripts/启动界面.command`**（首次需先跑安装脚本，见下）。
 
 界面里能看到：批量队列、实时进度、字幕预览、一键烧录/多轨封装、打开输出目录。
   
 所有设置自动记住，下次打开不用重设。
 
 ### 命令行（适合脚本和批量）
+
+**Windows**
 
 ```bash
 # 1) 安装（只需一次）
@@ -49,11 +66,95 @@ install.bat
 subgen.bat 我的视频.mp4
 ```
 
+**macOS / Linux**
+
+```bash
+# 1) 安装（只需一次）
+bash scripts/install-macos.sh
+
+# 2) 生成字幕
+./scripts/subgen.sh 我的视频.mp4
+```
+
 跑完在同目录得到 `我的视频.srt`。就这么简单。
 
 > 两种方式共用同一套处理内核，行为完全一致——GUI 只是换了层外壳。
 >   
 > 先装了 CLI 想补上界面，执行 `pip install pywebview` 即可，无需重装其他东西。
+
+---
+
+## macOS 怎么用
+
+### 装什么
+
+```bash
+# 1) Homebrew（如果没有）
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# 2) Python 3.11 + ffmpeg
+brew install python@3.11 ffmpeg
+
+# 3) 一键安装项目
+bash scripts/install-macos.sh
+```
+
+脚本会自己检查 Python 版本、装 ffmpeg、建虚拟环境、装依赖、跑自检。
+
+### 用途方式
+
+```bash
+./scripts/subgen.sh 视频.mp4                    # 命令行
+./scripts/subgen.sh 视频.mp4 -t en --burn        # 翻译+烧录
+./scripts/启动界面.command                        # 图形界面
+```
+
+首次双击 `.command` 如果提示"无法打开"，在终端执行一次：
+
+```bash
+chmod +x scripts/启动界面.command
+xattr -d com.apple.quarantine scripts/启动界面.command 2>/dev/null || true
+```
+
+### ⚠️ 三个必须知道的限制
+
+**1. 没有 GPU 加速，只能 CPU**
+
+CTranslate2（faster-whisper 的后端）**不支持 Apple Metal/MPS**，
+所以 Mac 上无论 M 系列还是 Intel 都跑 CPU。
+
+| 平台 | turbo 模型速度（参考） |
+|---|---|
+| GTX 1080 Ti（int8） | 约 **11~15x** 实时 |
+| Apple Silicon（CPU） | 约 **1~3x** 实时 |
+| Intel Mac（CPU） | 约 **0.5~1.5x** 实时 |
+
+> 这些是量级参考，实际取决于芯片型号和视频时长。
+> **建议用 `-m small` 先试**，确认效果可接受再换 turbo。
+
+**2. 拖放文件不可用**
+
+界面的「拖入文件」依赖 Windows 的 WinForms 事件（`dropbridge.py`）。
+Mac 上会自动跳过（不报错），**改用「选择文件」按钮**，功能不受影响。
+
+**3. 内存**
+
+CPU 推理的模型加载在内存里，`large` 约需 4~5 GB，
+8 GB 内存的 Mac 建议用 `turbo` 或 `small`。
+
+### 出问题了看这里
+
+```bash
+./.venv/bin/python -m subgen.cli --check      # 环境自检
+./.venv/bin/python -c "import webview; print(webview.__version__)"   # 界面依赖
+```
+
+| 现象 | 原因 | 解决 |
+|---|---|---|
+| `bad interpreter: /bin/bash^M` | 脚本被转了 CRLF | `sed -i '' 's/\r$//' scripts/*.sh` |
+| `Library not loaded: ffmpeg` | ffmpeg 没装或不在 PATH | `brew install ffmpeg` |
+| 界面白屏 | pyobjc 缺依赖 | `./.venv/bin/pip install pyobjc-framework-WebKit` |
+| 识别极慢 | CPU 推理 + 大模型 | 换 `-m small` 或 `-m base` |
 
 ---
 

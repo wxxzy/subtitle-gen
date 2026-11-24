@@ -1,0 +1,27 @@
+# 换行符与权限的规范。不加这个文件，Windows 上 clone 会把 .sh 转成 CRLF，
+# 到 Mac 上执行就报 "bad interpreter: /bin/bash^M"。
+
+# Shell 脚本必须 LF，否则 macOS/Linux 无法执行
+*.sh       text eol=lf
+*.command  text eol=lf
+
+# Windows 批处理必须 CRLF
+*.bat      text eol=crlf
+
+# 其余文本文件交给 git 自动判断
+*.py       text
+*.md       text
+*.html     text
+*.json     text
+*.txt      text
+*.srt      text
+*.vtt      text
+
+# 二进制
+*.png      binary
+*.jpg      binary
+*.gif      binary
+*.mp4      binary
+*.wav      binary
+*.bin      binary
+*.glb      binary

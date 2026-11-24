@@ -23,7 +23,9 @@ from subgen.mediaserve import get_server  # noqa: E402
 from subgen.review import ReviewApi, prepare  # noqa: E402
 
 APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-D = r"C:\workspaces\xhs-video-downloader\downloads\67a4612d000000000d009085"
+# 素材查找交给 _fixtures
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixtures import require_media  # noqa: E402
 
 
 def main() -> int:
@@ -38,10 +40,7 @@ def main() -> int:
     print("字幕校对工作台 · 端到端验证")
     print("=" * 62)
 
-    vids = sorted(glob.glob(os.path.join(D, "*.mp4")))
-    if not vids:
-        print("找不到测试视频")
-        return 1
+    vids = [require_media("测试视频")]
     video = vids[3]     # 取一个短的
     print(f"\n测试视频: {os.path.basename(video)}")
 

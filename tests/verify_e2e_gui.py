@@ -23,11 +23,10 @@ APP = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 HTML = os.path.join(APP, "webui", "index.html")
 OUT = os.path.join(APP, "out", "e2e_result.json")
 
-VIDEO_DIR = r"C:\workspaces\xhs-video-downloader\downloads\67a4612d000000000d009085"
-TEST_VIDEO = os.path.join(
-    VIDEO_DIR,
-    "20260719_6a5cd01d000000001f01efb2_耗时两年半，终于拍到了野生的妙脆角猫🐱.mp4",
-)
+# 素材查找交给 _fixtures（环境变量 / samples / 历史路径）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixtures import require_media  # noqa: E402
+TEST_VIDEO = require_media("测试视频")
 
 
 def main() -> int:

@@ -88,6 +88,28 @@ source .venv/bin/activate
 pip install -r requirements.txt -i https://pypi.tuna.tsinghua.edu.cn/simple
 ```
 
+### macOS 怎么装
+
+同样的逻辑，换成交互式 shell 脚本：
+
+```bash
+# 1) Homebrew（如果没有）
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# 2) Python 与 ffmpeg
+brew install python@3.11 ffmpeg
+
+# 3) 安装项目
+bash scripts/install-macos.sh
+```
+
+之后用 `./scripts/subgen.sh 视频.mp4` 代替 `subgen.bat`。
+
+**⚠️ macOS 有一个关键差异**：CTranslate2 **不支持 Apple Metal/MPS**，
+所以 Mac 上只能跑 CPU。详见根目录 README 的「macOS 怎么用」一节。
+
+---
+
 ### requirements.txt 里都是什么
 
 ```text
@@ -97,7 +119,7 @@ sentencepiece>=0.2.0         # 离线翻译的分词器
 zhconv>=1.4.0                # 繁转简（中文识别后处理）
 nvidia-cublas-cu12           # ┐
 nvidia-cudnn-cu12            # ├ GPU 运行库，pip 装，免装 CUDA Toolkit
-nvidia-cuda-runtime-cu12     # ┘
+nvidia-cuda-runtime-cu12     # ┘ ★ 带平台标记，macOS 自动跳过
 pywebview>=6.0               # 图形界面（可选）
 pillow>=10.0.0               # 图像分析（去字幕定位、波形）
 ```
@@ -307,3 +329,10 @@ Windows 设置（永久）：
 ```
 
 设置完**要重开终端**才生效。
+
+macOS / Linux 用 `export`，想永久生效写进 `~/.zshrc` 或 `~/.bashrc`：
+
+```bash
+export SUBGEN_API_KEY=sk-xxx
+export SUBGEN_API_BASE=https://api.deepseek.com/v1
+```

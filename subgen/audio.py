@@ -6,6 +6,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 from typing import Optional, Tuple
 
@@ -52,17 +53,35 @@ def _track_title(code: str) -> str:
 
 
 def _which(name: str) -> Optional[str]:
-    """查找可执行文件。优先 PATH，其次常见安装位置。"""
+    """查找可执行文件。优先 PATH，其次各平台常见安装位置。
+
+    PATH 里找不到时才走兜底 —— 常见于：
+      - Windows 用 scoop/winget 装了但没重开终端
+      - macOS 用 Homebrew 装了但 shell 是旧会话
+    """
     p = shutil.which(name)
     if p:
         return p
-    for c in (
-        rf"C:\ffmpeg\bin\{name}.exe",
-        rf"C:\Program Files\ffmpeg\bin\{name}.exe",
-        rf"C:\dev\ffmpeg\bin\{name}.exe",
-        rf"C:\Users\{os.environ.get('USERNAME','')}\scoop\shims\{name}.exe",
-        rf"C:\ProgramData\chocolatey\bin\{name}.exe",
-    ):
+
+    if sys.platform == "win32":
+        cands = (
+            rf"C:\ffmpeg\bin\{name}.exe",
+            rf"C:\Program Files\ffmpeg\bin\{name}.exe",
+            rf"C:\dev\ffmpeg\bin\{name}.exe",
+            rf"C:\Users\{os.environ.get('USERNAME', '')}\scoop\shims\{name}.exe",
+            rf"C:\ProgramData\chocolatey\bin\{name}.exe",
+        )
+    else:
+        # macOS（Homebrew 在 Apple Silicon 是 /opt/homebrew，Intel 是 /usr/local）
+        # 以及 Linux 的常见位置，一起覆盖
+        cands = (
+            f"/opt/homebrew/bin/{name}",
+            f"/usr/local/bin/{name}",
+            f"/opt/local/bin/{name}",
+            f"/usr/bin/{name}",
+        )
+
+    for c in cands:
         if os.path.isfile(c):
             return c
     return None

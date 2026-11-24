@@ -25,7 +25,9 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from subgen.reporter import CallbackReporter  # noqa: E402
 from subgen.tasks import RunOptions, run_one  # noqa: E402
 
-D = r"C:\workspaces\xhs-video-downloader\downloads\67a4612d000000000d009085"
+# 素材查找交给 _fixtures（环境变量 / samples / 历史路径）
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from _fixtures import require_media  # noqa: E402
 
 
 def main() -> int:
@@ -40,11 +42,7 @@ def main() -> int:
     print("心跳停止与日志量 · 验证")
     print("=" * 62)
 
-    vids = sorted(glob.glob(os.path.join(D, "*.mp4")))
-    if not vids:
-        print("找不到测试视频")
-        return 1
-    V = vids[-1]
+    V = require_media("测试视频")
 
     # ---------- ① Reporter 层面：finish() 必须停心跳 ----------
     print("\n[1] Reporter 的心跳控制")
