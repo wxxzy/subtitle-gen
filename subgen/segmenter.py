@@ -258,8 +258,14 @@ def build_cues(
         # 句末标点：立即断
         if s[-1] in SENT_END:
             flush()
-        # 句中标点 + 已经写满一行：断
-        elif s[-1] in CLAUSE_END and cur_w >= max_line_width:
+        # 句中标点 + 已经写满**一行半**才断。
+        #
+        # 早期是 cur_w >= max_line_width（写满一行就断），后果：
+        # 29 字的句子在"真相，"处（正好 15 字）被切成两条 cue，
+        # 时间轴也跟着断开——用户看到的就是"一句话被截断成两行"。
+        # 放宽到 1.5 行后，短句能保持完整一条 cue（内部折成两行），
+        # 长句仍会在合理处断开，不会无限膨胀（total_limit 仍兜底）。
+        elif s[-1] in CLAUSE_END and cur_w >= max_line_width * 1.5:
             flush()
 
     flush()

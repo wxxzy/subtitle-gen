@@ -479,6 +479,7 @@ input[type=number]{width:76px}
               <div class="row-l">目标语言</div>
               <div class="row-c"><select id="sTgt">
                 <option value="en" selected>英文</option>
+                <option value="zh">中文</option>
                 <option value="ja">日文</option>
                 <option value="ko">韩文</option>
                 <option value="fr">法文</option>
@@ -1324,6 +1325,15 @@ function initSettings() {
       el.addEventListener('input', saveSettings);
     }
   });
+
+  // 目标语言选中文时：源语言默认也是中文，会变成无意义的自翻译。
+  // 主动提示用户去改「语言」，而不是等任务跑起来报模型下载错误。
+  $('#sTgt').addEventListener('change', () => {
+    const src = $('#sLang').value;
+    if (src && src === $('#sTgt').value) {
+      toast(`目标语言与识别语言都是${src === 'zh' ? '中文' : src}，请把上面的「语言」改成外语`, 'warn');
+    }
+  });
   $$('#segBackend button').forEach(b => {
     b.onclick = () => {
       $$('#segBackend button').forEach(x => x.classList.remove('on'));
@@ -1426,6 +1436,14 @@ async function run() {
 
   const st = collectSettings();
   if (!st.formats.length) st.formats = ['srt'];
+
+  // 源语言与目标语言相同 = 无意义的自翻译。
+  // 尤其"中文视频翻中文"会去找不存在的 zh→zh 模型，报一堆看不懂的下载错误。
+  // 自动检测（src 为空）时无法预知，交给运行阶段判断。
+  if (st.translate && st.language && st.language === st.translate) {
+    toast('源语言与目标语言相同，无需翻译', 'warn');
+    return;
+  }
 
   S.running = true;
   S.outputs = [];

@@ -783,6 +783,15 @@ class LLMTranslator(TranslatorBase):
 
 def make_translator(opts: TranslateOptions, *, verbose: bool = True) -> TranslatorBase:
     """按 backend 选择实现；auto 时优先 LLM（若已配 Key），否则离线。"""
+    # 同源翻译是无效操作：离线后端会去找不存在的 xx→xx 模型，
+    # 表现为莫名其妙的 404 / 下载失败。提前给出可读错误。
+    src, dst = norm_lang(opts.src), norm_lang(opts.dst)
+    if src and dst and src == dst:
+        raise ValueError(
+            f"源语言与目标语言都是 {src}，无需翻译。\n"
+            "请改用 --translate 指定其他目标语言，或关闭翻译。"
+        )
+
     backend = (opts.backend or "auto").lower()
 
     if backend == "offline":

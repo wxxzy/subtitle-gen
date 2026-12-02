@@ -60,6 +60,17 @@ def test_build_cues() -> None:
     lc = build_cues(long_toks, max_line_width=16, max_lines=1, min_dur=0.3)
     check("长句按标点断开", len(lc) >= 3, f"got {len(lc)}")
 
+    # ★ 回归：句中标点不应在"刚好一行"处硬切整句
+    # 早期 cur_w >= max_line_width 就断，29 字句子在"真相，"（15字）处
+    # 被切成两条 cue，用户看到的是"一句话被截断"。
+    # 现在放宽到 1.5 行，整句应保持一条 cue（内部折两行）。
+    mid = make_tokens([(ch, i * 0.2, i * 0.2 + 0.2) for i, ch in
+                       enumerate("其实，我早就知道这件事的真相，只是一直没有勇气说出来罢了。")])
+    mc = build_cues(mid, max_line_width=30, max_lines=2, max_dur=7.0, min_dur=1.0)
+    check("句中逗号不硬切整句", len(mc) == 1, f"got {len(mc)} 条: {[c.text for c in mc]}")
+    if mc:
+        check("整句折为两行", len(mc[0].lines) == 2, str(mc[0].lines))
+
     # 超时强制断开
     slow = make_tokens([(f"字{i}", i * 1.2, i * 1.2 + 0.8) for i in range(10)])
     sc = build_cues(slow, max_line_width=60, max_lines=2, max_dur=3.0, min_dur=0.3)
