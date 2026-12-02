@@ -83,6 +83,8 @@ def build_parser() -> argparse.ArgumentParser:
     g.add_argument("--max-lines", type=int, default=2, choices=[1, 2], help="每条字幕最多行数")
     g.add_argument("--max-duration", type=float, default=7.0, help="单条字幕最长秒数（默认 7）")
     g.add_argument("--min-duration", type=float, default=1.0, help="单条字幕最短秒数（默认 1）")
+    g.add_argument("--semantic-breaks", action="store_true",
+                   help="用大模型按语义断句（需配 API Key；失败自动降级到规则断句）")
     g.add_argument("--no-simplify", action="store_true",
                    help="不把繁体识别结果转成简体（默认自动转简体）")
     g.add_argument("--fixups", "--fix", dest="fixups", default=None, metavar="FILE|RULES",
@@ -588,13 +590,40 @@ def process_one(
 
         # 3) 断句 + 导出
         log("[3/3] 智能断句并导出…")
-        cues = build_cues(
-            res.tokens,
-            max_line_width=line_w,
-            max_lines=args.max_lines,
-            max_dur=args.max_duration,
-            min_dur=args.min_duration,
-        )
+        groups = None
+        if getattr(args, "semantic_breaks", False):
+            from .resegment import semantic_groups
+            groups = semantic_groups(
+                res.tokens,
+                api_key=getattr(args, "api_key", "") or "",
+                api_base=getattr(args, "api_base", "") or "",
+                model=getattr(args, "llm_model", "") or "deepseek-chat",
+                verbose=not quiet,
+            )
+            if groups is None and not quiet:
+                log("  语义断句不可用，使用规则断句")
+
+        if groups:
+            cues = []
+            for g in groups:
+                cues.extend(build_cues(
+                    g, max_line_width=line_w, max_lines=args.max_lines,
+                    max_dur=args.max_duration, min_dur=args.min_duration,
+                    no_split=True,   # 语义边界已定，规则只折行不切分
+                ))
+            if cues:
+                from .segmenter import _post_process
+                cues = _post_process(
+                    cues, min_dur=args.min_duration, max_dur=args.max_duration
+                )
+        else:
+            cues = build_cues(
+                res.tokens,
+                max_line_width=line_w,
+                max_lines=args.max_lines,
+                max_dur=args.max_duration,
+                min_dur=args.min_duration,
+            )
 
         # 纠错替换：在成句层面做（错词可能被切成多个 token，拼起来才匹配得上）
         if fixup_rules and cues:

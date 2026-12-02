@@ -781,6 +781,8 @@ class GuiApi:
             max_chars=int(s.get("max_chars") or 21),
             max_lines=2,
             max_duration=float(s.get("max_duration") or 7.0),
+            # 语义断句（LLM，失败自动降级）
+            semantic_breaks=bool(s.get("semantic_breaks")),
             # 识别结果后处理
             simplify=bool(s.get("simplify", True)),
             fixups=s.get("fixups") or "",

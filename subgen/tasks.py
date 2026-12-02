@@ -173,6 +173,9 @@ class RunOptions:
     max_lines: int = 2
     max_duration: float = 7.0
     min_duration: float = 1.0
+    # 语义断句：用 LLM 按语义分句，失败自动降级到规则断句。
+    # 需要配置 API Key（复用翻译的大模型配置）。
+    semantic_breaks: bool = False
 
     # 翻译
     translate: Optional[str] = None     # 目标语言代码
@@ -423,10 +426,39 @@ def run_one(
         frame_w, frame_h = ff.video_size(work_src) if is_video(work_src) else (1920, 1080)
         line_w = line_width_for(opts.max_chars, frame_w, frame_h)
 
-        cues = build_cues(
-            t_res.tokens, max_line_width=line_w, max_lines=opts.max_lines,
-            max_dur=opts.max_duration, min_dur=opts.min_duration,
-        )
+        # 语义断句（可选）：LLM 按语义给出断点，时间轴完全来自原 token。
+        # 每组单独跑规则断句 —— 只负责组内折行/时长，不会跨语义边界切。
+        # LLM 失败时 groups=None，走原来的纯规则路径。
+        groups = None
+        if opts.semantic_breaks:
+            from .resegment import semantic_groups
+            groups = semantic_groups(
+                t_res.tokens,
+                api_key=opts.api_key, api_base=opts.api_base,
+                model=opts.llm_model, verbose=not quiet,
+            )
+            if groups is None and not quiet:
+                print("[断句] 语义断句不可用，使用规则断句")
+
+        if groups:
+            cues = []
+            for g in groups:
+                cues.extend(build_cues(
+                    g, max_line_width=line_w, max_lines=opts.max_lines,
+                    max_dur=opts.max_duration, min_dur=opts.min_duration,
+                    no_split=True,   # 语义边界已定，规则只折行不切分
+                ))
+            # 语义分组后仍可能过短/重叠，统一后处理一次
+            if cues:
+                from .segmenter import _post_process
+                cues = _post_process(
+                    cues, min_dur=opts.min_duration, max_dur=opts.max_duration
+                )
+        else:
+            cues = build_cues(
+                t_res.tokens, max_line_width=line_w, max_lines=opts.max_lines,
+                max_dur=opts.max_duration, min_dur=opts.min_duration,
+            )
         if not cues:
             res.error = "未识别到任何语音内容（可能是纯音乐或静音）"
             return res

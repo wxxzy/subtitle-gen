@@ -658,6 +658,13 @@ input[type=number]{width:76px}
                 <span style="font-size:11.5px;color:var(--ink3)">秒，超出强制断开</span>
               </div>
             </div>
+            <div class="row">
+              <div class="row-l">语义断句</div>
+              <div class="row-c">
+                <label class="sw"><input type="checkbox" id="sSemantic"><span></span></label>
+                <span class="sw-l">用大模型按语义分句（需配 API Key）</span>
+              </div>
+            </div>
           </div>
 
           <div class="grp">
@@ -1118,7 +1125,7 @@ async function pickDir() {
 const SET_KEYS = ['sModel','sLang','sDenoise','sTr','sTgt','sBi','sApiKey','sGloss','sOut',
                   'sProvider','sApiBase','sLlmModel',
                   'sBurn','sMux','sChars','sDur','sCompute','sDevice','sPrompt',
-                  'sSimplify','sFixups',
+                  'sSimplify','sFixups','sSemantic',
                   'sDesub','sDesubRegion','sDesubMethod','sDesubOnly'];
 
 function collectSettings() {
@@ -1128,6 +1135,7 @@ function collectSettings() {
     denoise: $('#sDenoise').checked,
     // 识别纠错
     simplify: $('#sSimplify').checked,
+    semantic_breaks: $('#sSemantic').checked,
     // 去原字幕
     desub: $('#sDesub').checked,
     desub_pos: ($$('#segDesubPos button.on')[0] || {dataset:{v:'auto'}}).dataset.v,
@@ -1185,6 +1193,7 @@ function applySettings(s) {
   set('sCompute', s.compute_type); set('sDevice', s.device); set('sPrompt', s.prompt);
   // 识别纠错：simplify 默认开启，旧配置里没有该字段时不覆盖默认值
   if (s.simplify !== undefined) chk('sSimplify', s.simplify);
+  if (s.semantic_breaks !== undefined) chk('sSemantic', s.semantic_breaks);
   set('sFixups', s.fixups);
   // 去字幕
   chk('sDesub', s.desub);

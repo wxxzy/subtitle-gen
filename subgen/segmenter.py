@@ -204,12 +204,32 @@ def build_cues(
     min_dur: float = 1.0,
     max_gap: float = 1.2,
     min_chars: int = 1,
+    no_split: bool = False,
 ) -> List[Cue]:
-    """核心函数：token 流 -> 字幕 cue 列表。"""
+    """核心函数：token 流 -> 字幕 cue 列表。
+
+    no_split=True：整组作为一条 cue，只折行不切分。
+    用于语义断句模式 —— 边界已由 LLM 决定，规则不应再插手。
+    """
     total_limit = max_line_width * max_lines
     cues: List[Cue] = []
     cur: List[Token] = []
     cur_w = 0
+
+    # 语义断句模式：边界已由 LLM 决定，整组就是一条 cue。
+    # 这里只做折行，绝不按字数/标点/时长再切 —— 否则 LLM 的语义边界
+    # 会被规则覆盖，又退回"断在词中间"的老问题。
+    if no_split:
+        usable = [t for t in tokens if (t.text or "").strip()]
+        if not usable:
+            return []
+        text = smart_join(usable)
+        return [Cue(
+            start=usable[0].start,
+            end=usable[-1].end,
+            lines=wrap_lines(text, max_line_width, max_lines),
+            tokens=list(usable),
+        )]
 
     def flush() -> None:
         nonlocal cur, cur_w
