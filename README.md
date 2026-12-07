@@ -358,7 +358,7 @@ LLM     → I told you to help the male lead save the female lead.
 | **接口地址** | 已预填，用中转/自建时改成自己的 |
 | **测试连接** | **强烈建议点一下** —— 几秒就能确认配置能不能用 |
 
-内置 9 家预设：
+内置 10 家预设：
 
 | 服务商 | 端点 | 默认模型 | 说明 |
 |---|---|---|---|
@@ -368,9 +368,17 @@ LLM     → I told you to help the male lead save the female lead.
 | 智谱 GLM | `open.bigmodel.cn/api/paas/v4` | `glm-4-flash` | 有免费模型 |
 | 硅基流动 | `api.siliconflow.cn/v1` | `Qwen/Qwen2.5-7B-Instruct` | 聚合多家开源模型 |
 | 火山方舟（豆包） | `ark.cn-beijing.volces.com/api/v3` | `doubao-pro-32k` | 需先在控制台建接入点 |
+| CloudCI | `token.cloudci.com/v1` | `qwen4` | 推理模型，已自动关闭「思考」 |
 | OpenAI | `api.openai.com/v1` | `gpt-4o-mini` | 需要能访问外网 |
 | **本地 Ollama** | `127.0.0.1:11434/v1` | `qwen2.5:7b` | **完全本地，不需要 Key** |
 | 自定义 / 中转 | 自填 | 自填 | 任何兼容接口 |
+
+> **推理模型会自动关思考**：qwen3 / qwen4 / R1 这类模型默认先输出一大段
+> `reasoning_content` 再给正文。对字幕翻译是纯浪费——同一请求实测开思考 18.4 秒、
+> 关思考 0.32 秒，`max_tokens` 小一点时正文还会直接是空的（看起来像接口没响应）。
+> 本工具对已知推理端点自动加 `chat_template_kwargs.enable_thinking=false`；
+> 接别家时可设 `SUBGEN_NO_THINK=1` 强制打开、`SUBGEN_NO_THINK=0` 强制关闭。
+> 服务端不认这个字段会自动去掉重试，所以不影响普通模型。
 
 #### 命令行怎么配
 

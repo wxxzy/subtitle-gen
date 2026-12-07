@@ -1188,6 +1188,14 @@ function applySettings(s) {
   set('sApiKey', s.api_key); set('sGloss', s.glossary); set('sOut', s.output);
   // 大模型配置：服务商下拉要先填充才能设值，所以放到 loadProviders 之后
   window.__pendingLlm = { provider: s.provider, base: s.api_base, model: s.llm_model };
+  // loadProviders() 在 applySettings() 之前就跑完了，那时 __pendingLlm 还不存在，
+  // 所以这里必须自己把三件套写回界面，否则重启后显示的还是默认服务商/模型。
+  const provEl = $('#sProvider');
+  if (provEl && s.provider && [...provEl.options].some(o => o.value === s.provider)) {
+    provEl.value = s.provider;
+  }
+  set('sApiBase', s.api_base); set('sLlmModel', s.llm_model);
+  syncProviderFields(false);   // false = 只刷新提示/按钮，不覆盖已保存的值
   chk('sBurn', s.burn); chk('sMux', s.mux);
   set('sChars', s.max_chars); set('sDur', s.max_duration);
   set('sCompute', s.compute_type); set('sDevice', s.device); set('sPrompt', s.prompt);
@@ -1270,7 +1278,7 @@ async function loadProviders() {
   } catch (e) { /* 允许失败，不影响其他功能 */ }
 }
 
-function syncProviderFields() {
+function syncProviderFields(fillValues = true) {
   const sel = $('#sProvider');
   if (!sel || !sel.value) return;
   const p = (LLM_PROVIDERS || []).find(x => x.id === sel.value);
@@ -1289,6 +1297,8 @@ function syncProviderFields() {
     if (modelEl) modelEl.placeholder = '模型名，例如 gpt-4o-mini';
     return;
   }
+  // fillValues=false 用于「恢复已保存配置」：只刷新提示，不覆盖用户存下来的值
+  if (!fillValues) return;
   // 只有当前值与所有预设都不匹配时才覆盖，避免冲掉用户手改的内容
   const matched = (LLM_PROVIDERS || []).some(x => x.base && x.base === (baseEl && baseEl.value));
   if (baseEl && (!baseEl.value || matched)) baseEl.value = p.base;

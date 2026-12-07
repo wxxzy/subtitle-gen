@@ -50,6 +50,12 @@ setTimeout(async () => {
     R.option_count = sel ? sel.options.length : 0;
     R.first_option = sel && sel.options.length ? sel.options[0].text : '';
 
+    // ★ 重启回填：load_settings 存的是 cloudci / qwen4，
+    //   界面必须显示同一套（这里抓的是任何操作之前的初始值）
+    R.restored_provider = sel ? sel.value : '';
+    R.restored_base = (document.getElementById('sApiBase') || {}).value || '';
+    R.restored_model = (document.getElementById('sLlmModel') || {}).value || '';
+
     // 触发"翻译"开关以显示配置区
     const trBox = document.getElementById('sTr');
     if (trBox) { trBox.checked = true; trBox.dispatchEvent(new Event('change', {bubbles:true})); }
@@ -99,7 +105,10 @@ MOCK = """
 <script>
 window.pywebview = { api: {
   get_env: async () => ({ffmpeg:true, device:'cuda', gpu_name:'NVIDIA GeForce GTX 1080 Ti', version:'1.1.0'}),
-  load_settings: async () => ({model:'turbo', language:'zh', formats:['srt'], compute_type:'auto', device:'auto'}),
+  load_settings: async () => ({model:'turbo', language:'zh', formats:['srt'],
+                               compute_type:'auto', device:'auto',
+                               provider:'cloudci', api_base:'http://token.cloudci.com/v1',
+                               llm_model:'qwen4', api_key:'sk-test'}),
   save_settings: async () => ({ok:true}),
   list_llm_providers: async () => ({
     ok: true,
@@ -111,6 +120,8 @@ window.pywebview = { api: {
       {id:'dashscope', name:'阿里云百炼（通义千问）',
        base:'https://dashscope.aliyuncs.com/compatible-mode/v1', model:'qwen-plus',
        key_url:'https://bailian.console.aliyun.com/', note:'国内直连，有免费额度'},
+      {id:'cloudci', name:'CloudCI（qwen4）', base:'http://token.cloudci.com/v1',
+       model:'qwen4', key_url:'', note:'qwen4 是推理模型，本工具已自动关闭「思考」以提速'},
       {id:'ollama', name:'本地 Ollama', base:'http://127.0.0.1:11434/v1',
        model:'qwen2.5:7b', key_url:'https://ollama.com/download', note:'完全本地，不需要 Key'},
       {id:'custom', name:'自定义 / 中转', base:'', model:'', key_url:'', note:'任何 OpenAI 兼容接口'},
@@ -179,7 +190,15 @@ def main() -> int:
     chk("选项已填充", d.get("option_count", 0) >= 5, f"count={d.get('option_count')}")
     print(f"       首项: {d.get('first_option')}")
 
-    print("\n[4] 联动填值")
+    print("\n[4] 重启回填（已保存配置）")
+    chk("服务商回填 cloudci", d.get("restored_provider") == "cloudci",
+        str(d.get("restored_provider")))
+    chk("端点回填", "token.cloudci.com" in (d.get("restored_base") or ""),
+        str(d.get("restored_base")))
+    chk("模型回填 qwen4", d.get("restored_model") == "qwen4",
+        str(d.get("restored_model")))
+
+    print("\n[5] 联动填值")
     chk("选 deepseek 自动填端点",
         (d.get("base_val") or "").startswith("https://api.deepseek.com"),
         str(d.get("base_val")))
@@ -189,17 +208,17 @@ def main() -> int:
     print(f"       端点={d.get('base_val')}  模型={d.get('model_val')}")
     print(f"       说明={d.get('note_val')}")
 
-    print("\n[5] 自定义模式")
+    print("\n[6] 自定义模式")
     chk("自定义有提示文字", bool(d.get("custom_note")), str(d.get("custom_note")))
     chk("自定义隐藏「去申请」", d.get("custom_getkey_hidden") is True,
         str(d.get("custom_getkey_hidden")))
 
-    print("\n[6] 设置收集")
+    print("\n[7] 设置收集")
     chk("含 provider 字段", d.get("has_provider") is True)
     chk("含 api_base 字段", d.get("has_base") is True)
     chk("含 llm_model 字段", d.get("has_model") is True)
 
-    print("\n[7] 测试连接")
+    print("\n[8] 测试连接")
     print(f"       状态: {d.get('test_status')}")
 
     print("\n" + "=" * 62)

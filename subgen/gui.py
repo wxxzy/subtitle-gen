@@ -793,6 +793,9 @@ class GuiApi:
             mt_glossary=s.get("glossary") or "",
             api_key=s.get("api_key") or "",
             api_base=s.get("api_base") or "",
+            # ★ 之前漏了这一行：界面填的模型名传不下去，永远用默认 deepseek-chat，
+            #   表现为"配置改了半天不生效"。别删。
+            llm_model=s.get("llm_model") or "deepseek-chat",
             desub=bool(s.get("desub")),
             desub_region=(s.get("desub_region") or ""),
             desub_method=(s.get("desub_method") or "blur"),

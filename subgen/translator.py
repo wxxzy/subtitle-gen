@@ -486,6 +486,13 @@ LLM_PROVIDERS: Dict[str, Dict[str, str]] = {
         "key_url": "https://console.volcengine.com/ark",
         "note": "需要先在控制台创建接入点",
     },
+    "cloudci": {
+        "name": "CloudCI（qwen4）",
+        "base": "http://token.cloudci.com/v1",
+        "model": "qwen4",
+        "key_url": "",
+        "note": "qwen4 是推理模型，本工具已自动关闭「思考」以提速",
+    },
     "ollama": {
         "name": "本地 Ollama",
         "base": "http://127.0.0.1:11434/v1",
@@ -501,6 +508,42 @@ LLM_PROVIDERS: Dict[str, Dict[str, str]] = {
         "note": "任何 OpenAI 兼容接口",
     },
 }
+
+
+# 端点主机名单：这些服务背后的模型默认会先「思考」再回答。
+# 对字幕翻译这是纯浪费 —— qwen4 实测同一请求：开思考 18.4 秒、关思考 0.32 秒；
+# 更糟的是思考会吃掉全部 token，正文直接返回空字符串，看起来像"接口超时/没响应"。
+# 支持 chat_template_kwargs 的推理服务（vLLM / SGLang / Qwen 系）可以显式关掉。
+NO_THINK_HOSTS = ("token.cloudci.com",)
+
+
+def wants_no_think(base: str) -> bool:
+    """该端点是否应该关闭推理模型的「思考」阶段。
+
+    环境变量 SUBGEN_NO_THINK=0/1 可强制覆盖，方便接其他推理模型时手动打开/关闭。
+    """
+    forced = os.environ.get("SUBGEN_NO_THINK", "").strip().lower()
+    if forced in ("1", "true", "yes", "on"):
+        return True
+    if forced in ("0", "false", "no", "off"):
+        return False
+    b = (base or "").lower()
+    return any(h in b for h in NO_THINK_HOSTS)
+
+
+def chat_payload(model: str, messages: list, base: str, *,
+                 temperature: float = 0.2, max_tokens: int = 0) -> Dict[str, Any]:
+    """组装 chat/completions 请求体（测试连接和正式翻译共用，避免两套配置）。"""
+    payload: Dict[str, Any] = {
+        "model": model,
+        "messages": messages,
+        "temperature": temperature,
+    }
+    if max_tokens:
+        payload["max_tokens"] = max_tokens
+    if wants_no_think(base):
+        payload["chat_template_kwargs"] = {"enable_thinking": False}
+    return payload
 
 
 def guess_provider(base: str) -> str:
@@ -550,6 +593,69 @@ def resolve_api(opts: "TranslateOptions") -> tuple:
     return base.rstrip("/"), key, source, is_local
 
 
+def post_chat(base: str, key: str, body: Dict[str, Any], *,
+              timeout: int = 60) -> Dict[str, Any]:
+    """POST /chat/completions，带两条实测踩出来的降级路径。
+
+    1) 服务端不认 `chat_template_kwargs`（返回 400 并提到该字段）→ 去掉重发；
+    2) 推理模型把 token 全花在 reasoning_content 上、正文返回空
+       → 补上 enable_thinking=False 重发。
+
+    第 2 条是 qwen4 的关键：不关思考时，max_tokens 小一点正文就是空字符串，
+    调用方只能看到"接口没内容"，非常难排查。
+    """
+    import json
+    import urllib.error
+    import urllib.request
+
+    url = f"{base}/chat/completions"
+    headers = {"Content-Type": "application/json"}
+    if key:
+        headers["Authorization"] = f"Bearer {key}"
+
+    def send(payload: Dict[str, Any]) -> Dict[str, Any]:
+        req = urllib.request.Request(
+            url, data=json.dumps(payload).encode("utf-8"),
+            headers=headers, method="POST")
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read().decode("utf-8"))
+
+    try:
+        data = send(body)
+    except urllib.error.HTTPError as e:
+        if "chat_template_kwargs" not in body or e.code != 400:
+            raise
+        detail = ""
+        try:
+            detail = e.read().decode("utf-8", "replace")
+        except Exception:
+            pass
+        if "chat_template" not in detail:
+            raise
+        data = send({k: v for k, v in body.items() if k != "chat_template_kwargs"})
+
+    def _msg(d: Dict[str, Any]) -> Dict[str, Any]:
+        try:
+            return d["choices"][0]["message"] or {}
+        except (KeyError, IndexError, TypeError):
+            return {}
+
+    msg = _msg(data)
+    if ("chat_template_kwargs" not in body
+            and not (msg.get("content") or "").strip()
+            and (msg.get("reasoning_content") or "").strip()):
+        retry = dict(body)
+        retry["chat_template_kwargs"] = {"enable_thinking": False}
+        retry["max_tokens"] = max(int(body.get("max_tokens") or 0), 128)
+        try:
+            data2 = send(retry)
+            if (_msg(data2).get("content") or "").strip():
+                data = data2
+        except Exception:
+            pass
+    return data
+
+
 def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 25) -> Dict[str, Any]:
     """发一个最小请求验证配置是否可用。
 
@@ -557,33 +663,21 @@ def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 25) -> Dict[
     （比如漏了 /v1、或多写了 /chat/completions）。直接跑一遍翻译要等很久才发现错，
     这里用一个极小的请求先验，几秒出结果。
     """
-    import json
     import time
     import urllib.error
-    import urllib.request
 
     base, key, source, is_local = resolve_api(opts)
     if not key and not is_local:
         return {"ok": False, "error": "没有填 API Key", "base": base}
 
     model = opts.llm_model or "deepseek-chat"
-    payload = json.dumps({
-        "model": model,
-        "messages": [{"role": "user", "content": "ping"}],
-        "max_tokens": 5,
-        "temperature": 0,
-    }).encode("utf-8")
-
-    url = f"{base}/chat/completions"
-    headers = {"Content-Type": "application/json"}
-    if key:
-        headers["Authorization"] = f"Bearer {key}"
+    # max_tokens 给 16：推理模型即使漏关思考，也还有机会把正文吐出来
+    body = chat_payload(model, [{"role": "user", "content": "ping"}], base,
+                        temperature=0, max_tokens=16)
 
     t0 = time.time()
     try:
-        req = urllib.request.Request(url, data=payload, headers=headers, method="POST")
-        with urllib.request.urlopen(req, timeout=timeout) as r:
-            data = json.loads(r.read().decode("utf-8"))
+        data = post_chat(base, key, body, timeout=timeout)
         elapsed = time.time() - t0
         content = ""
         try:
@@ -596,6 +690,7 @@ def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 25) -> Dict[
             "ok": True, "base": base, "model": model, "used_model": used,
             "key_source": source, "elapsed": round(elapsed, 2),
             "reply": (content or "")[:40],
+            "no_think": wants_no_think(base),
         }
     except urllib.error.HTTPError as e:
         detail = ""
@@ -685,32 +780,22 @@ class LLMTranslator(TranslatorBase):
 
         用标准库 urllib 而不是 requests——只为发一个 POST 而多装一个依赖不划算，
         这也和「不引入 PyTorch」的整体轻量思路一致。
+        请求体组装和降级重试都在模块级 post_chat()/chat_payload() 里，
+        保证「测试连接」和正式翻译走同一套逻辑。
         """
-        import json
         import urllib.error
-        import urllib.request
 
-        payload = json.dumps({
-            "model": self.opts.llm_model,
-            "messages": [
+        body = chat_payload(
+            self.opts.llm_model,
+            [
                 {"role": "system", "content": self.SYSTEM},
                 {"role": "user", "content": user_content},
             ],
-            "temperature": 0.2,
-        }).encode("utf-8")
-
-        req = urllib.request.Request(
-            f"{self._base}/chat/completions",
-            data=payload,
-            headers={
-                "Authorization": f"Bearer {self._key}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
+            self._base,
+            temperature=0.2,
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.opts.timeout) as r:
-                data = json.loads(r.read().decode("utf-8"))
+            data = post_chat(self._base, self._key, body, timeout=self.opts.timeout)
         except urllib.error.HTTPError as e:
             detail = ""
             try:
@@ -722,9 +807,18 @@ class LLMTranslator(TranslatorBase):
             raise RuntimeError(f"LLM 接口连接失败：{e.reason}") from e
 
         try:
-            return data["choices"][0]["message"]["content"].strip()
-        except (KeyError, IndexError) as e:
+            msg = data["choices"][0]["message"]
+        except (KeyError, IndexError, TypeError) as e:
             raise RuntimeError(f"LLM 返回格式异常：{str(data)[:300]}") from e
+
+        content = (msg.get("content") or "").strip()
+        if not content and (msg.get("reasoning_content") or "").strip():
+            # 思考吃满预算：说清楚原因，别让用户以为是接口坏了
+            raise RuntimeError(
+                "LLM 只返回了思考过程、没有正文（该模型是推理模型，max_tokens 被思考耗尽）。\n"
+                "已尝试自动关闭思考，若仍失败可改用非推理模型，或调大 max_tokens。"
+            )
+        return content
 
     def translate(self, texts: Sequence[str]) -> List[str]:
         self.load()
