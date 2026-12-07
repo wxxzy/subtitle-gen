@@ -1314,9 +1314,20 @@ async function testLlm() {
   const btn = $('#btnTestLlm'), st = $('#llmStatus');
   btn.disabled = true;
   st.className = 'llm-status';
+  // 中转端点排队时可能等几十秒，只写「测试中…」用户会以为卡死，
+  // 这里每 0.5 秒报一次已等待时长。
+  const t0 = Date.now();
   st.textContent = '测试中…';
+  const ticker = setInterval(() => {
+    const s = Math.round((Date.now() - t0) / 1000);
+    st.textContent = s >= 15
+      ? `测试中… 已等待 ${s}s（服务端排队中，属于正常现象）`
+      : `测试中… 已等待 ${s}s`;
+  }, 500);
+
+  let r = null;
   try {
-    const r = await window.pywebview.api.test_llm(
+    r = await window.pywebview.api.test_llm(
       $('#sApiKey').value.trim(), $('#sApiBase').value.trim(), $('#sLlmModel').value.trim());
     if (r && r.ok) {
       st.className = 'llm-status ok';
@@ -1331,8 +1342,27 @@ async function testLlm() {
   } catch (e) {
     st.className = 'llm-status err';
     st.textContent = '测试失败：' + e;
+  } finally {
+    clearInterval(ticker);
   }
-  btn.disabled = false;
+
+  // 超时后冷却 10 秒：超时的请求服务端还在跑，连点只会让队列更堵
+  if (r && r.timeout) {
+    let left = 10;
+    btn.textContent = `冷却 ${left}s`;
+    const cd = setInterval(() => {
+      left--;
+      if (left <= 0) {
+        clearInterval(cd);
+        btn.disabled = false;
+        btn.textContent = '测试连接';
+      } else {
+        btn.textContent = `冷却 ${left}s`;
+      }
+    }, 1000);
+  } else {
+    btn.disabled = false;
+  }
 }
 
 function initSettings() {

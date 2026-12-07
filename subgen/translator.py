@@ -23,7 +23,9 @@ from __future__ import annotations
 
 import os
 import re
+import socket
 import time
+import urllib.error
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence
 
@@ -143,7 +145,8 @@ class TranslateOptions:
     llm_model: str = "deepseek-chat"
     glossary: str = ""             # 术语表，"原词=译词" 每行一条
     context: str = ""              # 领域/风格提示，帮助 LLM 贴合语境
-    timeout: int = 60
+    # 120 秒：中转端点排队时单次可达 119s（实测），60 秒会让正常任务误报失败
+    timeout: int = 120
 
 
 class TranslatorBase:
@@ -594,7 +597,7 @@ def resolve_api(opts: "TranslateOptions") -> tuple:
 
 
 def post_chat(base: str, key: str, body: Dict[str, Any], *,
-              timeout: int = 60) -> Dict[str, Any]:
+              timeout: int = 120) -> Dict[str, Any]:
     """POST /chat/completions，带两条实测踩出来的降级路径。
 
     1) 服务端不认 `chat_template_kwargs`（返回 400 并提到该字段）→ 去掉重发；
@@ -656,12 +659,17 @@ def post_chat(base: str, key: str, body: Dict[str, Any], *,
     return data
 
 
-def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 25) -> Dict[str, Any]:
+def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 90) -> Dict[str, Any]:
     """发一个最小请求验证配置是否可用。
 
     为什么要做这个：配 LLM 最容易错的不是 Key，而是**端点写错**
     （比如漏了 /v1、或多写了 /chat/completions）。直接跑一遍翻译要等很久才发现错，
     这里用一个极小的请求先验，几秒出结果。
+
+    timeout 默认 90 秒而非常见的 10~25 秒：中转服务排队现象很重。
+    同一端点实测（同一句 ping）：0.32s / 1.07s / 3.9s / 13.7s / 17.3s / 19.0s / **119.4s**，
+    差两个数量级。用 25 秒判定会把"排队慢"误报成"连不上"，
+    让用户去改本来正确的配置——这比超时本身更糟。
     """
     import time
     import urllib.error
@@ -713,6 +721,13 @@ def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 25) -> Dict[
         return {"ok": False, "base": base, "model": model,
                 "error": f"连不上：{e.reason}",
                 "hint": "检查网络、代理，或确认端点地址正确"}
+    except (TimeoutError, socket.timeout):
+        # 注意：这是"连上了但迟迟不返回"，和中转排队是同一现象，
+        # 不能当成配置错误。原文案直接抛 TimeoutError: timed out，用户无从判断。
+        return {"ok": False, "base": base, "model": model, "timeout": True,
+                "error": f"端点 {timeout} 秒内没有返回（服务端排队或网络抖动）",
+                "hint": "配置本身通常没问题：稍等 30 秒再点一次，"
+                        "不要连续点击——超时的请求服务端还在跑，越点越堵"}
     except Exception as e:
         return {"ok": False, "base": base, "model": model,
                 "error": f"{type(e).__name__}: {e}"}
@@ -727,6 +742,8 @@ class LLMTranslator(TranslatorBase):
     """
 
     name = "llm"
+    # 超时重试前的等待秒数。排队型服务端必须退避，见 _post_with_retry 的说明。
+    retry_backoff = 10
 
     SYSTEM = (
         "You are a professional subtitle translator. Translate the numbered lines.\n"
@@ -795,7 +812,7 @@ class LLMTranslator(TranslatorBase):
             temperature=0.2,
         )
         try:
-            data = post_chat(self._base, self._key, body, timeout=self.opts.timeout)
+            data = self._post_with_retry(body)
         except urllib.error.HTTPError as e:
             detail = ""
             try:
@@ -803,8 +820,6 @@ class LLMTranslator(TranslatorBase):
             except Exception:
                 pass
             raise RuntimeError(f"LLM 接口返回 {e.code}：{detail}") from e
-        except urllib.error.URLError as e:
-            raise RuntimeError(f"LLM 接口连接失败：{e.reason}") from e
 
         try:
             msg = data["choices"][0]["message"]
@@ -819,6 +834,46 @@ class LLMTranslator(TranslatorBase):
                 "已尝试自动关闭思考，若仍失败可改用非推理模型，或调大 max_tokens。"
             )
         return content
+
+    @staticmethod
+    def _is_timeout(e: BaseException) -> bool:
+        """判断异常是不是"连上了但没等到响应"。
+
+        HTTPError 是 URLError 的子类，必须先排除，否则 401/429 也会被当成超时重试。
+        """
+        if isinstance(e, (TimeoutError, socket.timeout)):
+            return True
+        return (isinstance(e, urllib.error.URLError)
+                and isinstance(getattr(e, "reason", None), (TimeoutError, socket.timeout)))
+
+    def _post_with_retry(self, body: Dict[str, Any]) -> Dict[str, Any]:
+        """发送请求，超时后**退避**再重试一次。
+
+        中转端点排队现象很常见（实测同一端点耗时 1.07s~17.29s，高峰可达 119s），
+        偶发超时不该让整片字幕翻译直接失败——重试是幂等的，代价只是多等一会儿。
+
+        为什么必须退避而不是立刻重试：实测"刚跑完一次请求紧接着发下一发"
+        会直接连续两次 120 秒超时——服务端队列极浅，立刻重发只是重新排到队尾，
+        既救不回这次请求，还把后面的请求一起堵住。等一会儿再进队才有意义。
+
+        **只重试超时**：HTTP 4xx/5xx 重试没有意义，Key 错了再试还是错。
+        """
+        for attempt in (1, 2):
+            try:
+                return post_chat(self._base, self._key, body, timeout=self.opts.timeout)
+            except (TimeoutError, socket.timeout, urllib.error.URLError) as e:
+                if not self._is_timeout(e):
+                    raise
+                if attempt == 2:
+                    raise RuntimeError(
+                        f"LLM 接口连续两次超时（每次 {self.opts.timeout} 秒）。\n"
+                        "多半是服务端排队：等一两分钟再跑；频繁如此可用 --timeout 调大超时。"
+                    ) from e
+                if self.verbose:
+                    print(f"[翻译] 请求超时，{self.retry_backoff} 秒后重试一次"
+                          "（立刻重发会排到队尾，反而更堵）…")
+                time.sleep(self.retry_backoff)
+        raise RuntimeError("LLM 请求失败：重试循环异常退出")
 
     def translate(self, texts: Sequence[str]) -> List[str]:
         self.load()

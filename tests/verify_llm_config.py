@@ -91,6 +91,18 @@ setTimeout(async () => {
     await window.testLlm();
     R.test_status = document.getElementById('llmStatus').textContent;
 
+    // 超时分支：中转排队时后端返回 timeout=true，界面应进入冷却态，
+    // 防止用户连点把服务端队列堵得更死
+    window.pywebview.api.test_llm = async () => ({
+      ok: false, timeout: true,
+      error: '端点 90 秒内没有返回（服务端排队或网络抖动）',
+      hint: '稍等 30 秒再点一次',
+    });
+    await window.testLlm();
+    R.timeout_status = document.getElementById('llmStatus').textContent;
+    R.cooldown_text = document.getElementById('btnTestLlm').textContent;
+    R.cooldown_disabled = document.getElementById('btnTestLlm').disabled;
+
     R.errors = window.__errs || [];
   } catch(e) {
     R.fatal = e.message + ' | ' + (e.stack||'').split('\\n')[1];
@@ -220,6 +232,14 @@ def main() -> int:
 
     print("\n[8] 测试连接")
     print(f"       状态: {d.get('test_status')}")
+
+    print("\n[9] 超时冷却")
+    chk("提示排队而非报错", "排队" in (d.get("timeout_status") or ""),
+        str(d.get("timeout_status")))
+    chk("按钮进入冷却", "冷却" in (d.get("cooldown_text") or ""),
+        str(d.get("cooldown_text")))
+    chk("冷却期禁用按钮", d.get("cooldown_disabled") is True,
+        str(d.get("cooldown_disabled")))
 
     print("\n" + "=" * 62)
     if fails:
