@@ -1077,17 +1077,26 @@ function applyOverlayStyle(){
   if (!S.style) return;
   const st = S.style, root = $('#subOverlay');
   const vh = (media && media.videoHeight) || 1080;
+  const vw = (media && media.videoWidth) || 1920;
   const shownH = (media && media.clientHeight) || vh;
   const ratio = shownH / vh;
-  const base = st.font_size ? Number(st.font_size) : Math.round(vh * 0.05);
-  const margin = st.margin ? Number(st.margin) : Math.round(vh * 0.05);
-  const px = (v) => Math.max(9, Math.round(v * ratio));   // 字号/边距，最小 9
-  const sc = (v) => Math.round(v * ratio);               // 微调允许负数，不能夹到 9
+  // 样式面板里的字号/描边是「1080p 等效值」。4320x7680 这类高分辨率视频
+  // 若直接按视频像素画，50 号字只占画面 0.65%，几乎看不见。
+  // 后端 to_ass_tracks 按 height/1080 放大，这里按 shownH/1080 缩放，两者一致。
+  const autoFont = () => {
+    const s = (vw < vh) ? Math.min(vw * 0.84 / 20, vh * 0.045) : vh * 0.05;
+    return Math.max(14, Math.round(s)) / Math.max(1, vh / 1080);
+  };
+  const fontRef = Math.min(1080, vh);  // 与后端 ui_scale 一致：高于 1080p 才放大
+  const base = st.font_size ? Number(st.font_size) : autoFont();
+  const margin = st.margin ? Number(st.margin) : Math.round(fontRef * 0.05);
+  const px = (v) => Math.max(9, Math.round(v * shownH / fontRef));  // 字号/描边，最小 9
+  const sc = (v) => Math.round(v * ratio);               // 微调是视频原始像素，保持原样
   const layers = st.layers || DEFAULT_STYLE.layers;
   const srcLayer = layers.src || {}, transLayer = layers.trans || {};
   // 描边颜色可调：白字压白背景时改成深色（默认黑），预览与烧录用同一个颜色。
   const oc = st.outline_color || '#000000';
-  const orad = Math.round((Number(st.outline) || 0) * ratio);
+  const orad = Math.round((Number(st.outline) || 0) * shownH / fontRef);
   const shadow = orad <= 0 ? 'none'
     : `0 1px ${Math.max(1, orad)}px ${oc}, 0 0 ${Math.max(1, Math.round(orad * 1.6))}px ${oc}`;
 

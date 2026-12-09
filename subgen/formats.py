@@ -88,6 +88,25 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 DEFAULT_FONTS = ("Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC", "Source Han Sans SC", "Arial")
 
 
+UI_REF_HEIGHT = 1080
+
+
+def ui_scale(height: int) -> float:
+    """界面尺寸 -> ASS 尺寸的换算倍率。
+
+    样式面板里的字号/描边是按常见 1080p 直觉填的（比如 50 号字、
+    10px 描边）。ASS 的 Fontsize/Outline 是 PlayRes 虚拟画布上的绝对像素，
+    视频分辨率越高，同样的数字显示出来就越小：4320x7680 的竖屏视频里，
+    50 号字只占画面高度的 0.65%，几乎看不见。
+
+    所以生成 ASS 时按 height/1080 等比放大。auto_fontsize() 本身已按画面
+    比例算过，不再重复缩放。offset（上下微调）保持原始像素语义不变。
+    """
+    # 只放大、不缩小：高于 1080p 才等比放大；低于 1080p 保持界面原值，
+    # 避免小分辨率视频上的字反而变得更小（那会引入新的"看不见"）。
+    return max(1.0, float(height) / float(UI_REF_HEIGHT))
+
+
 def auto_fontsize(width: int, height: int) -> int:
     """未指定字号时按画面推算。竖屏要额外受宽度约束，否则一行字会溢出。"""
     if width < height:
@@ -180,10 +199,18 @@ def to_ass(
     outline_color = (ass_color(cfg.get("outline_color") or "#000000")
                      if cfg else "&H00000000&")
 
+    scale_h = ui_scale(height)
     if fontsize <= 0:
-        fontsize = auto_fontsize(width, height)
+        fontsize = auto_fontsize(width, height)   # 已按画面比例算，不重复缩放
+    else:
+        # 界面填的字号是 1080p 等效值，按视频高度等比放大
+        fontsize = max(1, int(round(fontsize * scale_h)))
+    outline = max(0, int(round(outline * scale_h))) if outline > 0 else 0
+    shadow = max(0, int(round(shadow * scale_h))) if shadow > 0 else 0
 
-    tsize = int(trans_layer.get("font_size") or max(12, int(fontsize * 0.82)))
+    trans_fs = trans_layer.get("font_size")
+    tsize = (max(1, int(round(int(trans_fs) * scale_h))) if trans_fs
+             else max(12, int(fontsize * 0.82)))
     tcolor = ass_color(trans_layer.get("color", "#FFFFD7"))
     tbold = 1 if trans_layer.get("bold", False) else 0
 
@@ -281,7 +308,9 @@ def to_ass_tracks(
       - top / center：先列出的轨在**上方**
     堆叠高度按每轨「最大行数 × 字号 × 1.5」预估并固定，行数变化时不会跳动。
     """
-    base = fontsize if fontsize and fontsize > 0 else auto_fontsize(width, height)
+    scale_h = ui_scale(height)
+    base = (max(1, int(round(fontsize * scale_h))) if fontsize and fontsize > 0
+            else auto_fontsize(width, height))  # 界面字号=1080p 等效，按比例放大
     margin_v = int(margin) if margin else max(12, int(height * 0.05))
 
     def esc(s: str) -> str:
@@ -308,8 +337,11 @@ def to_ass_tracks(
             continue
 
         # font_size=0 时按主字号缩放（译文默认 0.82 倍），未指定比例就用 1:1
+        # 显式字号也是界面填的 1080p 等效值，同样按比例放大
         scale = float(st.get("font_scale") or 1)
-        size = int(st.get("font_size") or round(base * scale)) or base
+        own_fs = st.get("font_size")
+        size = (max(1, int(round(int(own_fs) * scale_h))) if own_fs
+                else int(round(base * scale))) or base
         max_lines = max(1, max(len(x[2].split("\n")) for x in cues))
         specs.append({
             "idx": i,
@@ -320,8 +352,8 @@ def to_ass_tracks(
             "color": ass_color(st.get("color", "#FFFFFF")),
             "outline_color": ass_color(st.get("outline_color", "#000000")),
             "bold": 1 if st.get("bold") else 0,
-            "outline": int(st.get("outline", outline)),
-            "shadow": int(st.get("shadow", shadow)),
+            "outline": max(0, int(round(int(st.get("outline", outline)) * scale_h))),
+            "shadow": max(0, int(round(int(st.get("shadow", shadow)) * scale_h))),
             "position": str(st.get("position") or "bottom"),
             # 上下微调：正数上移、负数下移（单位=视频像素，按原始分辨率）
             "offset": int(st.get("offset") or 0),

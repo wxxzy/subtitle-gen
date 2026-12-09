@@ -68,10 +68,12 @@ setTimeout(async () => {
     R.panel_shown = document.getElementById('stylePanel').style.display !== 'none';
 
     // 改控件 -> S.style 更新 -> 浮层样式跟着变
+    R.overlay_size_before = document.getElementById('subOverlaySrc').style.fontSize;
     document.getElementById('stFont').value = 'Arial';
     document.getElementById('stFont').dispatchEvent(new Event('input', {bubbles:true}));
     document.getElementById('stSize').value = '40';
     document.getElementById('stSize').dispatchEvent(new Event('input', {bubbles:true}));
+    R.overlay_size_after = document.getElementById('subOverlaySrc').style.fontSize;
     document.getElementById('stPos').value = 'top';
     document.getElementById('stPos').dispatchEvent(new Event('input', {bubbles:true}));
     document.getElementById('stTransColor').value = '#00FF00';
@@ -161,6 +163,11 @@ def main() -> int:
     chk("浮层字体已更新", "Arial" in (d.get("overlay_font") or ""),
         str(d.get("overlay_font")))
     chk("浮层位置已更新", bool(d.get("overlay_pos")), str(d.get("overlay_pos")))
+    # 字号必须真正作用到浮层像素，不能只停留在 S.style 里（曾经只测了收集值，漏掉失效）
+    chk("改字号浮层像素同步变化",
+        d.get("overlay_size_before") != d.get("overlay_size_after")
+        and "40" in (d.get("overlay_size_after") or ""),
+        str((d.get("overlay_size_before"), d.get("overlay_size_after"))))
 
     print("\n[3] 保存与合成")
     chk("样式已提交保存", d.get("save_calls") >= 1, str(d.get("save_calls")))
@@ -169,6 +176,18 @@ def main() -> int:
     chk("合成带上新样式", d.get("render_font") == "Arial", str(d.get("render_font")))
     chk("显示输出路径", ".styled.mp4" in (d.get("render_hint") or ""),
         str(d.get("render_hint")))
+
+    # 后端：主字号必须真正写进 ASS Style（分层字号 0 表示跟随主字号）
+    import sys
+    sys.path.insert(0, APP)
+    from subgen.formats import to_ass_tracks
+    ass = to_ass_tracks(
+        [{"cues": [{"start": 0, "end": 2, "text": "Hello"}],
+          "style": {"position": "bottom", "font_size": 0}}],
+        width=1920, height=1080, fontsize=40,
+    )
+    sizes = [l.split(",")[2] for l in ass.splitlines() if l.startswith("Style: TRK")]
+    chk("ASS 使用设置的主字号 40", sizes == ["40"], str(sizes))
 
     print("\n" + "=" * 62)
     if fails:

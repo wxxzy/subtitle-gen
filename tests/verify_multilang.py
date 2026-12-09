@@ -588,12 +588,46 @@ def test_real_burn():
         chk("橙色第三轨出现", any(p[0] > 190 and 90 < p[1] < 210 and p[2] < 120 for p in colors))
 
 
+def test_highres_font_scaling():
+    banner("[5] 高分辨率字号归一化（4320x7680 竖屏等）")
+
+    def style_of(w, h, fontsize=50, outline=10, offset=1000):
+        tracks = [{
+            "cues": [{"start": 0, "end": 2, "text": "Hi"}],
+            "style": {"position": "bottom", "font_size": 0,
+                      "outline": outline, "offset": offset},
+        }]
+        ass = to_ass_tracks(tracks, width=w, height=h,
+                            fontsize=fontsize, outline=outline)
+        line = next(l for l in ass.splitlines() if l.startswith("Style: TRK"))
+        f = line.split(",")
+        return {"size": int(f[2]), "outline": int(f[16]), "mv": int(f[21])}
+
+    hd = style_of(1920, 1080)
+    tall = style_of(4320, 7680)
+    small = style_of(640, 360)
+
+    chk("1080p 字号保持界面原值", hd["size"] == 50, str(hd))
+    chk("4320x7680 字号放大约 7.1 倍", tall["size"] == 356, str(tall))
+    chk("高分辨率描边同步放大", tall["outline"] == 71, str(tall))
+    chk("低分辨率不缩小（避免新的看不见）", small["size"] == 50, str(small))
+    # 微调 offset 是视频原始像素，不应被字号归一化重复放大
+    chk("微调 offset 保持原始像素",
+        tall["mv"] == int(7680 * 0.05) + 1000, str(tall["mv"]))
+
+    # 预览浮层必须用同一基准，否则「预览对、成片不对」
+    html = open(os.path.join(APP, "webui", "review.html"), encoding="utf-8").read()
+    chk("浮层用 fontRef=min(1080,vh) 同一基准", "fontRef = Math.min(1080, vh)" in html)
+    chk("浮层描边同步基准", "* shownH / fontRef" in html)
+
+
 def main() -> int:
     test_ass_tracks()
     test_preview_rows()
     test_review_backend()
     test_frontend()
     test_real_burn()
+    test_highres_font_scaling()
     print("\n" + "=" * 64)
     if FAILS:
         print(f"失败 {len(FAILS)} 项：{', '.join(FAILS)}")
