@@ -91,13 +91,33 @@ button.icon-only svg{margin:0}
   position:absolute;left:0;right:0;bottom:6%;text-align:center;
   pointer-events:none;padding:0 6%;z-index:5;
 }
-.suboverlay span{
+.suboverlay div{
   display:inline-block;background:rgba(0,0,0,.66);color:#fff;
   padding:3px 12px;border-radius:6px;font-size:19px;line-height:1.45;
-  text-shadow:0 1px 3px rgba(0,0,0,.7);max-width:100%;
+  text-shadow:0 1px 3px rgba(0,0,0,.7);max-width:100%;white-space:pre-line;
   box-shadow:0 2px 10px rgba(0,0,0,.3);
 }
-.suboverlay span.hide{display:none}
+.suboverlay div.hide{display:none}
+.suboverlay div + div{margin-top:4px}
+
+/* 样式面板 */
+.style-panel{
+  flex-shrink:0;padding:10px 12px;border-bottom:1px solid var(--line);
+  background:#fafbfd;display:flex;flex-direction:column;gap:7px;
+}
+.sp-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+.sp-row label{color:var(--ink2);font-size:12px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.sp-row input[type=text]{width:122px}
+.sp-row input[type=number]{width:56px}
+.sp-row input[type=color]{width:34px;height:26px;padding:1px;border:1px solid var(--line);border-radius:5px;background:#fff}
+.sp-row select{width:70px}
+.sp-row input[type=text],.sp-row input[type=number],.sp-row select{
+  font-family:inherit;font-size:12px;color:var(--ink);border:1px solid var(--line);
+  border-radius:6px;padding:4px 6px;background:#fff;
+}
+.sp-ft{display:flex;gap:6px;margin-top:2px}
+.sp-ft .primary{margin-left:auto}
+.sp-hint{color:var(--ink3);font-size:11px;line-height:1.5}
 
 /* 控制条 */
 .ctrl{
@@ -370,7 +390,10 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <div>还没有载入视频</div>
           <div style="font-size:11.5px;margin-top:4px;color:#4a5364">从主界面点「校对字幕」进入，或拖入视频</div>
         </div>
-        <div class="suboverlay" id="subOverlay"><span id="subOverlayText" class="hide"></span></div>
+        <div class="suboverlay" id="subOverlay">
+          <div id="subOverlaySrc" class="hide"></div>
+          <div id="subOverlayTrans" class="hide"></div>
+        </div>
       </div>
 
       <div class="ctrl">
@@ -411,11 +434,52 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
       <div class="r-head">
         <h3>字幕</h3>
         <span class="stat" id="stat">未载入</span>
+        <button class="ghost" id="btnToggleStyle" title="设置字幕样式、位置并合成视频" style="margin-left:auto">样式与合成</button>
         <div class="filter" id="filterAll">
           <button data-f="all" class="on">全部</button>
           <button data-f="edited">已改</button>
         </div>
       </div>
+      <!-- 样式面板：默认收起，展开后视频区仍然可见，改样式即刻生效 -->
+      <div class="style-panel" id="stylePanel" style="display:none">
+        <div class="sp-row">
+          <label>字体</label>
+          <input type="text" id="stFont" value="Microsoft YaHei" placeholder="字体名">
+          <label>位置</label>
+          <select id="stPos">
+            <option value="bottom">底部</option>
+            <option value="center">居中</option>
+            <option value="top">顶部</option>
+          </select>
+        </div>
+        <div class="sp-row">
+          <label>字号</label>
+          <input type="number" id="stSize" min="0" max="200" value="0" title="0=自动">
+          <label>边距</label>
+          <input type="number" id="stMargin" min="0" max="400" value="0" title="0=自动">
+          <label>描边</label>
+          <input type="number" id="stOutline" min="0" max="10" value="2">
+        </div>
+        <div class="sp-row">
+          <label><input type="checkbox" id="stSrcOn" checked> 原文</label>
+          <input type="color" id="stSrcColor" value="#FFFFFF" title="原文颜色">
+          <input type="number" id="stSrcSize" min="0" max="200" value="0" title="原文字号，0=跟随主字号">
+          <label title="加粗"><input type="checkbox" id="stSrcBold"> 粗</label>
+        </div>
+        <div class="sp-row">
+          <label><input type="checkbox" id="stTransOn" checked> 译文</label>
+          <input type="color" id="stTransColor" value="#FFFFD7" title="译文颜色">
+          <input type="number" id="stTransSize" min="0" max="200" value="0" title="译文字号，0=主字号的 82%">
+          <label title="加粗"><input type="checkbox" id="stTransBold"> 粗</label>
+        </div>
+        <div class="sp-ft">
+          <button id="stReset">恢复默认</button>
+          <button id="stSave">保存样式</button>
+          <button class="primary" id="stRender">按此样式合成视频</button>
+        </div>
+        <div class="sp-hint" id="stHint">改动即时显示在播放器里；合成会按同样样式生成 MP4（输出到视频同目录）。</div>
+      </div>
+
       <div class="r-body" id="cueBox">
         <div class="empty">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6h16M4 11h16M4 16h9"/></svg>
@@ -505,6 +569,15 @@ const S = {
   filter: 'all',
   speedIdx: 0,
   hasVideo: false,
+  style: null,       // 字幕样式（与后端 DEFAULT_STYLE 同结构）
+};
+const DEFAULT_STYLE = {
+  font:'Microsoft YaHei', font_size:0, color:'#FFFFFF', bold:false,
+  outline:2, shadow:1, position:'bottom', margin:0,
+  layers:{
+    src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
+    trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
+  },
 };
 const SPEEDS = [1.0, 1.25, 1.5, 2.0, 0.75, 0.5];
 
@@ -784,12 +857,160 @@ function syncCurrentByTime(t){
 }
 
 function syncOverlay(){
-  const sp = $('#subOverlayText');
+  if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
+  const box = $('#subOverlay');
+  const srcEl = $('#subOverlaySrc'), transEl = $('#subOverlayTrans');
   const c = S.cues[S.cur];
   const show = $('#showOverlay').checked && c && media && !media.paused
                && media.currentTime >= c.start - 0.2 && media.currentTime <= c.end + 0.4;
-  if (show){ sp.textContent = c.text; sp.classList.remove('hide'); }
-  else sp.classList.add('hide');
+  if (!show){
+    srcEl.classList.add('hide'); transEl.classList.add('hide');
+    return;
+  }
+  // 工作台里的字幕是单条 text，双语时两行：原文 \n 译文
+  const parts = String(c.text || '').split('\n');
+  const src = parts[0] || '', trans = parts.slice(1).join('\n');
+  srcEl.textContent = src;
+  transEl.textContent = trans;
+  srcEl.classList.toggle('hide', !src || !S.style.layers.src.enabled);
+  transEl.classList.toggle('hide', !trans || !S.style.layers.trans.enabled);
+  applyOverlayStyle();
+}
+
+// 把样式设置实时映射到浮层。字号按「视频原始分辨率 -> 屏幕显示尺寸」缩放，
+// 这样预览里的字号和烧录 ASS 里的字号是同一个视觉大小。
+function applyOverlayStyle(){
+  if (!S.style) return;
+  const st = S.style, box = $('#subOverlay');
+  const vh = (media && media.videoHeight) || 1080;
+  const shownH = (media && media.clientHeight) || vh;
+  const ratio = shownH / vh;
+
+  const base = st.font_size ? Number(st.font_size) : Math.round(vh * 0.05);
+  const margin = st.margin ? Number(st.margin) : Math.round(vh * 0.05);
+  const px = (v) => Math.max(9, Math.round(v * ratio));
+
+  box.style.top = 'auto'; box.style.bottom = 'auto'; box.style.transform = 'none';
+  if (st.position === 'top'){
+    box.style.top = px(margin) + 'px';
+  } else if (st.position === 'center'){
+    box.style.top = '50%'; box.style.transform = 'translateY(-50%)';
+  } else {
+    box.style.bottom = px(margin) + 'px';
+  }
+
+  for (const [sel, layer, fallback] of [
+    ['#subOverlaySrc', st.layers.src, base],
+    ['#subOverlayTrans', st.layers.trans, Math.round(base * 0.82)],
+  ]){
+    const el = $(sel);
+    const size = layer.font_size ? Number(layer.font_size) : fallback;
+    el.style.fontFamily = `"${st.font}", 'Microsoft YaHei', sans-serif`;
+    el.style.fontSize = px(size) + 'px';
+    el.style.color = layer.color || '#FFFFFF';
+    el.style.fontWeight = layer.bold ? '700' : '400';
+    el.style.textShadow = `0 1px ${Math.max(1, Math.round(st.outline*ratio))}px rgba(0,0,0,.95)`;
+  }
+}
+
+const STYLE_IDS = ['stFont','stSize','stPos','stMargin','stOutline',
+  'stSrcOn','stSrcColor','stSrcSize','stSrcBold',
+  'stTransOn','stTransColor','stTransSize','stTransBold'];
+
+function fillStyleForm(){
+  const st = S.style || DEFAULT_STYLE;
+  $('#stFont').value = st.font || '';
+  $('#stSize').value = st.font_size || 0;
+  $('#stPos').value = st.position || 'bottom';
+  $('#stMargin').value = st.margin || 0;
+  $('#stOutline').value = st.outline != null ? st.outline : 2;
+  const src = st.layers.src, trans = st.layers.trans;
+  $('#stSrcOn').checked = src.enabled !== false;
+  $('#stSrcColor').value = src.color || '#FFFFFF';
+  $('#stSrcSize').value = src.font_size || 0;
+  $('#stSrcBold').checked = !!src.bold;
+  $('#stTransOn').checked = trans.enabled !== false;
+  $('#stTransColor').value = trans.color || '#FFFFD7';
+  $('#stTransSize').value = trans.font_size || 0;
+  $('#stTransBold').checked = !!trans.bold;
+}
+
+function collectStyle(){
+  const src = {enabled:$('#stSrcOn').checked, font_size:+$('#stSrcSize').value||0,
+               color:$('#stSrcColor').value, bold:$('#stSrcBold').checked};
+  const trans = {enabled:$('#stTransOn').checked, font_size:+$('#stTransSize').value||0,
+                 color:$('#stTransColor').value, bold:$('#stTransBold').checked};
+  return {
+    font: $('#stFont').value.trim() || 'Microsoft YaHei',
+    font_size: +$('#stSize').value || 0,
+    color: src.color,          // 顶层字段兼容旧版本
+    bold: src.bold,
+    outline: +$('#stOutline').value || 0,
+    shadow: (S.style && S.style.shadow) || 1,
+    position: $('#stPos').value,
+    margin: +$('#stMargin').value || 0,
+    layers: {src, trans},
+  };
+}
+
+function bindStyleUI(){
+  $('#btnToggleStyle').onclick = () => {
+    const p = $('#stylePanel');
+    p.style.display = p.style.display === 'none' ? '' : 'none';
+    if (p.style.display !== 'none') applyOverlayStyle();
+  };
+  STYLE_IDS.forEach(id => {
+    const el = $('#'+id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      S.style = collectStyle();
+      applyOverlayStyle();
+      syncOverlay();
+    });
+    el.addEventListener('change', () => {
+      S.style = collectStyle();
+      applyOverlayStyle();
+      syncOverlay();
+    });
+  });
+
+  $('#stReset').onclick = async () => {
+    S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
+    fillStyleForm(); applyOverlayStyle(); syncOverlay();
+    try { await window.pywebview.api.save_style(S.style); } catch(e){}
+    toast('已恢复默认样式');
+  };
+
+  $('#stSave').onclick = async () => {
+    try {
+      const r = await window.pywebview.api.save_style(collectStyle());
+      toast(r && r.ok ? '样式已保存到字幕同目录'
+                      : ('保存失败：' + ((r && r.error) || '未知错误')),
+            r && r.ok ? 'ok' : 'err');
+    } catch(e){ toast('保存失败：' + e, 'err'); }
+  };
+
+  $('#stRender').onclick = async () => {
+    const btn = $('#stRender'), hint = $('#stHint');
+    btn.disabled = true; btn.textContent = '合成中…';
+    hint.textContent = '正在生成 ASS 并用 FFmpeg 烧录，请稍候…';
+    try {
+      S.style = collectStyle();
+      const r = await window.pywebview.api.render_video(S.style, S.cues);
+      if (r && r.ok){
+        hint.innerHTML = '已合成：<span style="color:var(--brand-d)">'
+                         + escapeHtml(r.path) + '</span>';
+        toast('合成完成', 'ok');
+      } else {
+        hint.textContent = '合成失败：' + ((r && r.error) || '未知错误');
+        toast('合成失败', 'err');
+      }
+    } catch(e){
+      hint.textContent = '合成失败：' + e;
+      toast('合成失败：' + e, 'err');
+    }
+    btn.disabled = false; btn.textContent = '按此样式合成视频';
+  };
 }
 
 function updateProgress(){
@@ -1278,6 +1499,18 @@ async function boot(){
         } catch(e){ toast('视频载入失败，仍可编辑字幕', 'err'); }
       }
     }
+    // 字幕样式（上次调过的继续生效）
+    try {
+      const sr = await window.pywebview.api.get_style();
+      if (sr && sr.ok && sr.style) S.style = sr.style;
+      else if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
+    } catch(e){
+      if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
+    }
+    bindStyleUI();
+    fillStyleForm();
+    applyOverlayStyle();
+    syncOverlay();
   } catch(e){ /* 允许空启动 */ }
 
   // 首帧渲染 + 提取波形

@@ -78,7 +78,7 @@ PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},{size},&H00FFFFFF,&H000000FF,&H00000000,&H80000000,0,0,0,0,100,100,0,0,1,{outline},{shadow},2,20,20,{margin_v},1
+Style: Default,{font},{size},{color},&H000000FF,&H00000000,&H80000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{align},20,20,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -86,6 +86,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 
 # 常见中文字体回退顺序（Windows 优先微软雅黑）
 DEFAULT_FONTS = ("Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC", "Source Han Sans SC", "Arial")
+
+
+def ass_color(hex_color: str) -> str:
+    """CSS #RRGGBB -> ASS &H00BBGGRR&（ASS 用 BGR，不是 RGB）。"""
+    s = str(hex_color or "").strip().lstrip("#")
+    if len(s) != 6:
+        return "&H00FFFFFF&"
+    try:
+        r, g, b = int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+    except ValueError:
+        return "&H00FFFFFF&"
+    return f"&H00{b:02X}{g:02X}{r:02X}&"
 
 
 def to_ass(
@@ -97,6 +109,7 @@ def to_ass(
     fontsize: int = 0,
     outline: int = 2,
     shadow: int = 1,
+    style: Optional[dict] = None,
 ) -> str:
     """生成 ASS。fontsize 为 0 时按画面尺寸自动推算。
 
@@ -110,6 +123,40 @@ def to_ass(
     如果拆成两条 Event 并靠 MarginV 定位，1 行和 2 行译文的字幕
     会呈现不同的堆叠高度，看起来一跳一跳的。
     """
+    # ---------- 可选样式覆盖 ----------
+    # 不传 style 时走原来的推算与硬编码，行为与旧版完全一致。
+    # 传了才启用颜色/加粗/位置等新能力（校对工作台的样式面板用）。
+    cfg = style or {}
+    layers = cfg.get("layers", {}) or {}
+    src_layer = layers.get("src", {}) or {}
+    trans_layer = layers.get("trans", {}) or {}
+
+    def pick(key: str, original, fallback):
+        if key in src_layer:
+            return src_layer[key]
+        if key in cfg:
+            return cfg[key]
+        return original
+
+    if cfg:
+        font = str(pick("font", font, font))
+        configured_size = pick("font_size", 0, 0)
+        if configured_size:
+            fontsize = int(configured_size)
+        outline = int(pick("outline", outline, outline))
+        shadow = int(pick("shadow", shadow, shadow))
+        bold = 1 if pick("bold", False, False) else 0
+        color = ass_color(pick("color", "#FFFFFF", "#FFFFFF"))
+        align = {"top": 8, "center": 5, "bottom": 2}.get(
+            str(cfg.get("position", "bottom")), 2)
+        # 0 = 自动（界面默认），不要当成贴边
+        margin_v = int(cfg.get("margin") or max(12, height * 0.05))
+    else:
+        bold = 0
+        color = "&H00FFFFFF&"
+        align = 2
+        margin_v = max(12, int(height * 0.05))
+
     if fontsize <= 0:
         if width < height:
             # 竖屏：宽度是瓶颈。两侧各留 8%，按每行最多容纳的字数反推字号
@@ -123,31 +170,44 @@ def to_ass(
             fontsize = int(height * 0.05)
         fontsize = max(14, fontsize)
 
-    tsize = max(12, int(fontsize * 0.82))
-    margin_v = max(12, int(height * 0.05))
+    tsize = int(trans_layer.get("font_size") or max(12, int(fontsize * 0.82)))
+    tcolor = ass_color(trans_layer.get("color", "#FFFFD7"))
+    tbold = 1 if trans_layer.get("bold", False) else 0
 
     head = ASS_HEADER.format(
         w=width,
         h=height,
         font=font,
         size=fontsize,
+        color=color.rstrip("&"),   # 与旧版样式行格式完全一致
+        bold=bold,
         outline=outline,
         shadow=shadow,
+        align=align,
         margin_v=margin_v,
     )
 
     def esc(s: str) -> str:
         return s.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
 
-    # 译文的样式标签：小一号 + 浅黄（&H00D7FFFF 是 ASS 的 BGR 记法）
-    trans_tag = f"{{\\fs{tsize}\\c&H00D7FFFF&}}"
+    # 译文用内联覆盖：字号 / 颜色 / 加粗可独立设置。
+    # 仍保持"单 Event 两行"，避免拆成两条 Event 后行数变化导致字幕跳动。
+    trans_tag = f"{{\\fs{tsize}\\c{tcolor}\\b{tbold}}}"
+
+    show_src = src_layer.get("enabled", True)
+    show_trans = trans_layer.get("enabled", True)
 
     lines = []
     for c in cues:
-        body = "\\N".join(esc(l) for l in c.lines)
-        if c.trans_lines:
+        parts = []
+        if show_src and c.lines:
+            parts.append("\\N".join(esc(l) for l in c.lines))
+        if show_trans and c.trans_lines:
             # 原文在上、译文在下，与 SRT/VTT 的顺序保持一致
-            body += "\\N" + trans_tag + "\\N".join(esc(l) for l in c.trans_lines)
+            parts.append(trans_tag + "\\N".join(esc(l) for l in c.trans_lines))
+        body = "\\N".join(parts)
+        if not body:
+            continue
         lines.append(
             f"Dialogue: 0,{fmt_ass_ts(c.start)},{fmt_ass_ts(c.end)},Default,,0,0,0,,{body}"
         )

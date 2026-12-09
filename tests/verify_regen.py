@@ -19,6 +19,7 @@ ERROR_HOOK = """
 <script>
 window.__errs = [];
 window.__starts = [];
+window.__reviews = [];
 window.addEventListener('error', (e) => {
   window.__errs.push('ERROR: ' + (e.message||'') + ' @' + (e.lineno||0));
 });
@@ -43,6 +44,7 @@ window.pywebview = { api: {
   resolve_dropped: async () => ({paths:[], need_dialog:true}),
   start_job: async (p) => { window.__starts.push(p); return {ok:true}; },
   cancel_job: async () => ({ok:true}),
+  open_review: async (v, s) => { window.__reviews.push([v, s]); return {ok:true}; },
   poll_events: async () => [],
 }};
 setTimeout(() => window.dispatchEvent(new Event('pywebviewready')), 40);
@@ -73,6 +75,14 @@ setTimeout(async () => {
     R.btn_exists = !!document.getElementById('btnPvRegen');
     showPreview(A);
     R.mask_on = document.getElementById('mask').classList.contains('on');
+
+    // 样式入口：应带上视频和对应字幕打开工作台
+    S.outputs = ['C:\\\\videos\\\\a.zh.srt', 'C:\\\\videos\\\\b.srt'];
+    document.getElementById('btnPvStyle').click();
+    await new Promise(r => setTimeout(r, 180));
+    R.review_count = window.__reviews.length;
+    R.review_args = window.__reviews.length ? window.__reviews[0] : [];
+    showPreview(A);   // 重新打开，继续测重做
 
     // 点它 -> 只重跑 A
     document.getElementById('btnPvRegen').click();
@@ -146,7 +156,13 @@ def main() -> int:
     chk("已完成队列行有重做按钮", d.get("re_buttons") == 2, str(d.get("re_buttons")))
     chk("删除按钮仍在", d.get("del_buttons") == 2, str(d.get("del_buttons")))
 
-    print("\n[3] 预览后重做")
+    print("\n[3] 样式预览入口")
+    chk("打开工作台一次", d.get("review_count") == 1, str(d.get("review_count")))
+    args = d.get("review_args") or []
+    chk("带上对应视频", len(args) > 0 and args[0] == "C:\\videos\\a.mp4", str(args))
+    chk("带上对应字幕", len(args) > 1 and "a.zh.srt" in (args[1] or ""), str(args))
+
+    print("\n[4] 预览后重做")
     chk("预览已打开", d.get("mask_on") is True, str(d.get("mask_on")))
     chk("点后预览已关闭", d.get("mask_off") is True, str(d.get("mask_off")))
     chk("只启动一次任务", d.get("start_count") == 1, str(d.get("start_count")))
@@ -155,7 +171,7 @@ def main() -> int:
     chk("该文件回到待处理", d.get("status_a") == "idle", str(d.get("status_a")))
     chk("另一个文件不受影响", d.get("status_b") == "done", str(d.get("status_b")))
 
-    print("\n[4] 按钮回调参数")
+    print("\n[5] 按钮回调参数")
     chk("主按钮再次可启动", d.get("start_count_after_run") == 2,
         str(d.get("start_count_after_run")))
     chk("主按钮不误传事件对象", d.get("run_paths") == ["C:\\videos\\a.mp4"],

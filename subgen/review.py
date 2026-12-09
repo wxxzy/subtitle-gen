@@ -12,6 +12,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 import threading
@@ -19,6 +20,23 @@ from typing import Any, Dict, List, Optional
 
 from .mediaserve import get_server
 from .subio import SubCue, find_subtitles, read_subtitle, write_subtitle
+
+# 字幕样式默认值。CSS 浮层预览与 ASS 烧录共用这一份结构，
+# 保证"预览什么样，合成出来就是什么样"。
+DEFAULT_STYLE: Dict[str, Any] = {
+    "font": "Microsoft YaHei",
+    "font_size": 0,          # 0 = 按分辨率自动推算
+    "color": "#FFFFFF",
+    "bold": False,
+    "outline": 2,
+    "shadow": 1,
+    "position": "bottom",    # top | center | bottom
+    "margin": 0,             # 0 = 自动（画面高度的 5%）
+    "layers": {
+        "src": {"enabled": True, "font_size": 0, "color": "#FFFFFF", "bold": False},
+        "trans": {"enabled": True, "font_size": 0, "color": "#FFFFD7", "bold": False},
+    },
+}
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REVIEW_HTML = os.path.join(APP_DIR, "webui", "review.html")
@@ -224,6 +242,92 @@ class ReviewApi:
         if not r:
             return {"ok": False, "error": "未选择路径"}
         return self.save_subtitle(r, cues)
+
+    # ---------------------------------------------------------- 字幕样式与合成
+
+    def _style_path(self) -> str:
+        """样式与字幕同目录存放，字幕换位置样式跟着走。"""
+        with _INIT_LOCK:
+            sub = _INIT.get("subPath", "")
+        return (sub + ".style.json") if sub else ""
+
+    def get_style(self) -> Dict[str, Any]:
+        p = self._style_path()
+        if p and os.path.isfile(p):
+            try:
+                with open(p, encoding="utf-8") as f:
+                    data = json.load(f) or {}
+                merged = dict(DEFAULT_STYLE)
+                merged.update(data)
+                # 分层字段逐个补齐，旧样式文件也能用
+                layers = dict(DEFAULT_STYLE["layers"])
+                for k, v in (data.get("layers") or {}).items():
+                    layers[k] = {**DEFAULT_STYLE["layers"].get(k, {}), **(v or {})}
+                merged["layers"] = layers
+                return {"ok": True, "style": merged, "path": p}
+            except Exception as e:
+                return {"ok": False, "error": f"{type(e).__name__}: {e}",
+                        "style": dict(DEFAULT_STYLE)}
+        return {"ok": True, "style": dict(DEFAULT_STYLE), "path": p}
+
+    def save_style(self, style: Dict[str, Any]) -> Dict[str, Any]:
+        p = self._style_path()
+        if not p:
+            return {"ok": False, "error": "请先加载字幕文件"}
+        try:
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump(style or {}, f, ensure_ascii=False, indent=2)
+            return {"ok": True, "path": p}
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+    def render_video(self, style: Dict[str, Any], cues: List[Dict[str, Any]],
+                     out_path: str = "") -> Dict[str, Any]:
+        """按当前样式和（可能已编辑的）字幕合成硬字幕视频。
+
+        走 ASS 而不是 SRT + force_style：ASS 自带样式表，libass 直接读它，
+        所以预览里调的字体/颜色/位置就是最终视频里的效果。
+        """
+        try:
+            from .audio import FFmpeg
+            from .formats import to_ass
+            from .segmenter import Cue
+
+            with _INIT_LOCK:
+                video = _INIT.get("videoPath", "")
+            if not video or not os.path.isfile(video):
+                return {"ok": False, "error": "找不到视频文件"}
+
+            items: List[Cue] = []
+            for c in cues or []:
+                # 工作台的字幕是单条 text，双语时两行：原文 \n 译文
+                parts = str(c.get("text", "")).split("\n")
+                src = [parts[0]] if parts and parts[0].strip() else []
+                trans = parts[1:] if len(parts) > 1 else []
+                items.append(Cue(
+                    start=float(c.get("start", 0.0)),
+                    end=float(c.get("end", 0.0)),
+                    lines=[x for x in src if x.strip()],
+                    trans_lines=[x for x in trans if x.strip()],
+                ))
+            if not items:
+                return {"ok": False, "error": "没有字幕内容可合成"}
+
+            ff = FFmpeg()
+            w, h = ff.video_size(video)
+            ass_path = os.path.splitext(video)[0] + ".preview.ass"
+            with open(ass_path, "w", encoding="utf-8") as f:
+                f.write(to_ass(items, width=w, height=h, style=style or {}))
+
+            out = out_path or (os.path.splitext(video)[0] + ".styled.mp4")
+            ff.burn(video, ass_path, out)
+            return {
+                "ok": True,
+                "path": os.path.abspath(out),
+                "ass": os.path.abspath(ass_path),
+            }
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     def reveal(self, path: str) -> Dict[str, Any]:
         """在资源管理器中定位文件。"""

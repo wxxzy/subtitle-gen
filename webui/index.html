@@ -749,6 +749,7 @@ input[type=number]{width:76px}
     <div class="modal-bd" id="pvBody"></div>
     <div class="modal-ft">
       <button id="btnPvOpen">打开文件所在目录</button>
+      <button id="btnPvStyle" title="打开工作台调整字幕位置、字体、颜色并合成视频">样式预览与合成</button>
       <button id="btnPvRegen" title="按当前设置重跑，覆盖已生成的字幕">重新生成这条</button>
       <button class="primary" id="btnPvOk">知道了</button>
     </div>
@@ -1910,6 +1911,7 @@ function initPreview() {
     }
   };
   $('#btnPvOpen').onclick = () => openOutput();
+  $('#btnPvStyle').onclick = () => openStylePreview();
   $('#btnPvRegen').onclick = () => {
     $('#mask').classList.remove('on');
     // 预览可能是从全局 S.preview 打开的（没带 file 对象），
@@ -1925,6 +1927,36 @@ function initPreview() {
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') $('#mask').classList.remove('on');
   });
+}
+
+// 从预览弹层打开校对工作台，带上这条视频和刚生成的字幕。
+// 工作台里可以改字幕位置/字体/颜色、看实时浮层，并按同样样式合成视频。
+async function openStylePreview() {
+  let f = pvPath ? S.queue.find(x => x.path === pvPath) : null;
+  if (!f) {
+    const done = S.queue.filter(x => x.status === 'done');
+    if (done.length === 1) f = done[0];
+  }
+  if (!f) { toast('找不到对应的源文件，请把文件重新加入队列', 'err'); return; }
+
+  // 从最近产出里挑对应字幕：优先双语版，其次同名词幕
+  const base = baseName(f.path).replace(/\.[^.]+$/, '');
+  const cands = S.outputs.filter(p => /\.(srt|ass|vtt)$/i.test(p));
+  const sub = cands.find(p => baseName(p).includes(base) && /bilingual/i.test(p))
+           || cands.find(p => baseName(p).includes(base))
+           || '';
+
+  $('#mask').classList.remove('on');
+  try {
+    const r = await window.pywebview.api.open_review(f.path, sub);
+    if (r && r.ok) {
+      logLine(`已打开样式预览：${f.name}${sub ? ' · ' + baseName(sub) : ''}`, 'ok');
+    } else {
+      toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
+    }
+  } catch (e) {
+    toast('打开失败：' + e, 'err');
+  }
 }
 
 // 预览效果不满意时，把这条放回队列按当前设置重跑。

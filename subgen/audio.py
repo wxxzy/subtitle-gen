@@ -203,11 +203,22 @@ class FFmpeg:
 
     # ------------------------------------------------------------ burn-in
 
-    def burn(self, video: str, subtitle: str, out: str, *, font: str | None = None) -> str:
-        """把字幕烧进画面（硬字幕）。"""
+    def burn(self, video: str, subtitle: str, out: str, *,
+             font: str | None = None, force_style: str = "") -> str:
+        """把字幕烧进画面（硬字幕）。
+
+        ASS/SSA 自带样式表，直接用它的样式烧录（不做 force_style 覆盖），
+        这样预览里调的字体/颜色/位置就是最终视频里的效果。
+        普通 SRT 没有样式信息，仍走原来的 FontName + FontSize 兜底。
+        """
         p = os.path.abspath(subtitle).replace("\\", "/").replace(":", r"\:")
-        style = f"FontName={font}," if font else ""
-        vf = f"subtitles='{p}':force_style='{style}FontSize=20'"
+        if force_style:
+            vf = f"subtitles='{p}':force_style='{force_style}'"
+        elif os.path.splitext(subtitle)[1].lower() in (".ass", ".ssa"):
+            vf = f"subtitles='{p}'"
+        else:
+            style = f"FontName={font}," if font else ""
+            vf = f"subtitles='{p}':force_style='{style}FontSize=20'"
         cmd = [
             self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
             "-i", video, "-vf", vf, "-c:a", "copy",
