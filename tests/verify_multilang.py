@@ -352,7 +352,8 @@ window.pywebview = { api: {
      label:'Français', cues:JSON.parse(JSON.stringify(CUES.fr))}]),
   render_video: async (s, cues, out_path, tracks) => {
     window.__renderCalls.push({style:s, cues, out_path, tracks});
-    return {ok:true, path:'C:\\\\fake\\\\clip.styled.mp4', tracks:(tracks||[]).length};
+    return {ok:true, path:'C:\\\\fake\\\\clip.styled.mp4', tracks:(tracks||[]).length,
+            encoder:'nvenc'};
   },
 }};
 setTimeout(() => window.dispatchEvent(new Event('pywebviewready')), 40);
@@ -525,6 +526,8 @@ def test_frontend():
         str(d.get("renderTexts")))
     chk("提示显示已合成轨数", "5 条字幕轨" in (d.get("renderHint") or ""),
         str(d.get("renderHint")))
+    chk("提示显示 GPU 加速", "GPU" in (d.get("renderHint") or ""),
+        str(d.get("renderHint")))
 
 
 # ---------------------------------------------------------------- [4] 真实烧录
@@ -561,6 +564,12 @@ def test_real_burn():
             ff.burn(video, ass, out)
             chk("libass 接受多 Style ASS", os.path.isfile(out) and os.path.getsize(out) > 1000,
                 str(os.path.getsize(out) if os.path.isfile(out) else 0))
+            chk("报告实际编码器（GPU 优先省内存）", ff.last_encoder in ("nvenc", "x264"),
+                str(ff.last_encoder))
+            out2 = os.path.join(d, "out_x264.mp4")
+            ff.burn(video, ass, out2, encoder="x264")
+            chk("强制 CPU x264 也可用", os.path.isfile(out2) and os.path.getsize(out2) > 1000,
+                str(os.path.getsize(out2) if os.path.isfile(out2) else 0))
         except Exception as e:
             chk("libass 接受多 Style ASS", False, f"{type(e).__name__}: {e}")
             return

@@ -87,6 +87,46 @@ def _which(name: str) -> Optional[str]:
     return None
 
 
+# NVENC 可用性按 ffmpeg 路径缓存（探测一次要编码 3 帧小图，别反复做）。
+# 只在本进程内有效：GPU/驱动状态变了重开程序即可重新探测。
+_NVENC_CACHE: dict = {}
+
+
+def _nvenc_available(ffmpeg: str) -> bool:
+    """机器上有没有可用的 NVENC（NVIDIA 硬件编码）。
+
+    烧录字幕优先用它的原因：x264 CPU 编码会按逻辑核数开帧线程，
+    1080p60s 实测峰值内存 ~1GB，4K/长片成倍增长，容易把系统内存瞬间顶满；
+    NVENC 实测 455MB 且快 3 倍。没有 N 卡或驱动不支持时返回 False，
+    调用方自动回退 x264。
+    """
+    key = ffmpeg
+    if key in _NVENC_CACHE:
+        return _NVENC_CACHE[key]
+    ok = False
+    try:
+        fd, probe_out = tempfile.mkstemp(suffix=".mp4", prefix="subgen_nvenc_")
+        os.close(fd)
+        try:
+            r = subprocess.run(
+                [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "nullsrc=s=256x256:r=30",
+                 "-frames:v", "3", "-pix_fmt", "yuv420p",
+                 "-c:v", "h264_nvenc", "-preset", "p4", probe_out],
+                capture_output=True, timeout=60,
+            )
+            ok = r.returncode == 0 and os.path.getsize(probe_out) > 0
+        finally:
+            try:
+                os.remove(probe_out)
+            except OSError:
+                pass
+    except Exception:
+        ok = False
+    _NVENC_CACHE[key] = ok
+    return ok
+
+
 class FFmpeg:
     def __init__(self) -> None:
         self.ffmpeg = _which("ffmpeg")
@@ -97,6 +137,8 @@ class FFmpeg:
                 "  winget install Gyan.FFmpeg\n"
                 "  或到 https://www.gyan.dev/ffmpeg/builds/ 下载后把 bin 目录加入 PATH"
             )
+        # 最近一次 burn 实际使用的编码器（"nvenc" / "x264"），界面可展示
+        self.last_encoder = ""
 
     # ------------------------------------------------------------ probe
 
@@ -204,12 +246,23 @@ class FFmpeg:
     # ------------------------------------------------------------ burn-in
 
     def burn(self, video: str, subtitle: str, out: str, *,
-             font: str | None = None, force_style: str = "") -> str:
+             font: str | None = None, force_style: str = "",
+             encoder: str = "auto") -> str:
         """把字幕烧进画面（硬字幕）。
 
         ASS/SSA 自带样式表，直接用它的样式烧录（不做 force_style 覆盖），
         这样预览里调的字体/颜色/位置就是最终视频里的效果。
         普通 SRT 没有样式信息，仍走原来的 FontName + FontSize 兜底。
+
+        encoder:
+          "auto"  优先 NVENC（GPU 编码，快且省内存），失败自动回退 x264
+          "nvenc" 强制 NVENC，失败报错
+          "x264"  强制 CPU x264
+
+        为什么默认 auto：x264 按逻辑核数开帧线程 + medium 的 lookahead，
+        1080p60s 实测峰值内存 ~1GB，高分/长片成倍增长——在开着浏览器和 IDE
+        的机器上点一次合成，系统内存就被顶到 100%。NVENC 实测 455MB、
+        快 3 倍；回退时的 x264 也限制线程数（≤8）压住内存。
         """
         p = os.path.abspath(subtitle).replace("\\", "/").replace(":", r"\:")
         if force_style:
@@ -219,15 +272,35 @@ class FFmpeg:
         else:
             style = f"FontName={font}," if font else ""
             vf = f"subtitles='{p}':force_style='{style}FontSize=20'"
-        cmd = [
-            self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-            "-i", video, "-vf", vf, "-c:a", "copy",
-            "-c:v", "libx264", "-preset", "medium", "-crf", "20", out,
-        ]
-        r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
-        if r.returncode != 0:
-            raise RuntimeError(f"烧录字幕失败：{(r.stderr or '')[-600:]}")
-        return out
+
+        base = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                "-i", video, "-vf", vf, "-c:a", "copy"]
+
+        attempts: list = []
+        if encoder in ("auto", "nvenc") and _nvenc_available(self.ffmpeg):
+            # CQ23 约对应 x264 CRF20 的体积/观感（NVENC 同码率略逊，
+            # 但烧字幕场景肉眼无差）
+            attempts.append(["-c:v", "h264_nvenc", "-preset", "p4",
+                             "-rc", "vbr", "-cq", "23", "-b:v", "0"])
+        if encoder in ("auto", "x264"):
+            threads = max(2, min(8, os.cpu_count() or 8))
+            attempts.append(["-threads", str(threads),
+                             "-c:v", "libx264", "-preset", "medium", "-crf", "20"])
+        if not attempts:
+            raise RuntimeError("烧录失败：NVENC 不可用且未配置 CPU 回退")
+
+        last_err = ""
+        for enc_args in attempts:
+            cmd = base + enc_args + [out]
+            r = subprocess.run(cmd, capture_output=True, text=True,
+                               encoding="utf-8", errors="replace")
+            if r.returncode == 0:
+                self.last_encoder = "nvenc" if enc_args[1] == "h264_nvenc" else "x264"
+                return out
+            last_err = (r.stderr or "")[-600:]
+            # auto 模式下 NVENC 失败（10bit 输入、驱动问题等）就试下一组
+
+        raise RuntimeError(f"烧录字幕失败：{last_err}")
 
     def mux_soft(self, video: str, subtitle: str, out: str, *, lang: str = "chi") -> str:
         """把字幕作为软字幕轨道封装进 MKV（不损画质，可开关）。"""

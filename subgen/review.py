@@ -453,6 +453,8 @@ class ReviewApi:
                 "path": os.path.abspath(out),
                 "ass": os.path.abspath(ass_path),
                 "tracks": n_tracks,
+                # 告诉界面实际用的编码器（NVENC=GPU，x264=CPU）
+                "encoder": getattr(ff, "last_encoder", ""),
             }
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}

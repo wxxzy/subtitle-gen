@@ -1331,9 +1331,11 @@ function bindStyleUI(){
       //   后端交给 FFmpeg 后必然报 TypeError，表现为"合成失败"。）
       const r = await window.pywebview.api.render_video(S.style, S.cues, '', tracks);
       if (r && r.ok){
-        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨：<span style="color:var(--brand-d)">'
+        const enc = r.encoder === 'nvenc' ? ' · GPU 加速' : '';
+        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨' + enc
+                         + '：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
-        toast('合成完成', 'ok');
+        toast('合成完成' + enc, 'ok');
       } else {
         hint.textContent = '合成失败：' + ((r && r.error) || '未知错误');
         toast('合成失败', 'err');
