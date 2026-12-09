@@ -25,12 +25,13 @@ from .subio import SubCue, find_subtitles, read_subtitle, write_subtitle
 # 保证"预览什么样，合成出来就是什么样"。
 DEFAULT_STYLE: Dict[str, Any] = {
     "font": "Microsoft YaHei",
-    "font_size": 0,          # 0 = 按分辨率自动推算
+    "font_size": 30,         # 默认 30 号；填 0 = 按分辨率自动推算
     "color": "#FFFFFF",
     "bold": False,
     "outline": 2,
     "shadow": 1,
-    "position": "bottom",    # top | center | bottom
+    "position": "bottom",    # top | center | bottom（粗定位）
+    "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
     "margin": 0,             # 0 = 自动（画面高度的 5%）
     "layers": {
         "src": {"enabled": True, "font_size": 0, "color": "#FFFFFF", "bold": False},
@@ -332,6 +333,11 @@ class ReviewApi:
                     data = json.load(f) or {}
                 merged = dict(DEFAULT_STYLE)
                 merged.update(data)
+                # 旧样式文件（还没有 offset 字段）是「0=自动」时代存的，
+                # 迁移到新默认：0 号自动改成 30 号，避免升级后字突然变大。
+                if "offset" not in data and not data.get("font_size"):
+                    merged["font_size"] = DEFAULT_STYLE["font_size"]
+                merged.setdefault("offset", 0)
                 # 分层字段逐个补齐，旧样式文件也能用
                 layers = dict(DEFAULT_STYLE["layers"])
                 for k, v in (data.get("layers") or {}).items():
@@ -389,7 +395,7 @@ class ReviewApi:
                     st = dict(t.get("style") or {})
                     # 兼容前端把样式字段平铺在轨对象上的写法
                     for k in ("enabled", "position", "color", "font_size", "bold",
-                              "font", "outline", "shadow", "margin"):
+                              "font", "outline", "shadow", "margin", "offset"):
                         if k in t and k not in st:
                             st[k] = t[k]
                     st.setdefault("font", cfg.get("font") or "Microsoft YaHei")

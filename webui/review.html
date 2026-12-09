@@ -97,10 +97,13 @@ button.icon-only svg{margin:0}
   pointer-events:none;
 }
 .ov-group div{
-  display:inline-block;background:rgba(0,0,0,.66);color:#fff;
-  padding:3px 12px;border-radius:6px;font-size:19px;line-height:1.45;
-  text-shadow:0 1px 3px rgba(0,0,0,.7);max-width:100%;white-space:pre-line;
-  box-shadow:0 2px 10px rgba(0,0,0,.3);
+  /* 默认不填充背景：和烧录出来的硬字幕一致（ASS 只有描边/阴影）。
+     可读性靠双层 text-shadow，不再靠黑底条。 */
+  /* 必须 block：原文/译文是同一个分组里的两个 div，inline-block 会并排成一行 */
+  display:block;background:none;color:#fff;
+  padding:0 2px;border-radius:0;font-size:19px;line-height:1.45;
+  text-shadow:0 1px 3px rgba(0,0,0,.9), 0 0 6px rgba(0,0,0,.6);
+  max-width:100%;white-space:pre-line;box-shadow:none;
 }
 .ov-group div.hide{display:none}
 .ov-group div + div{margin-top:4px}
@@ -499,10 +502,13 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
             <option value="center">居中</option>
             <option value="top">顶部</option>
           </select>
+          <label title="在所选位置的基础上上下微调">微调</label>
+          <input type="number" id="stOffset" min="-400" max="400" step="2" value="0"
+                 title="上下微调：正数上移、负数下移（按视频原始像素）">
         </div>
         <div class="sp-row">
           <label>字号</label>
-          <input type="number" id="stSize" min="0" max="200" value="0" title="0=自动">
+          <input type="number" id="stSize" min="0" max="200" value="30" title="默认 30 号；填 0 = 按分辨率自动">
           <label>边距</label>
           <input type="number" id="stMargin" min="0" max="400" value="0" title="0=自动">
           <label>描边</label>
@@ -621,8 +627,8 @@ const S = {
   tracks: [],        // 字幕轨：[{id,key,path,label,cues,primary,enabled,position,color,font_size,bold}]
 };
 const DEFAULT_STYLE = {
-  font:'Microsoft YaHei', font_size:0, color:'#FFFFFF', bold:false,
-  outline:2, shadow:1, position:'bottom', margin:0,
+  font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
+  outline:2, shadow:1, position:'bottom', offset:0, margin:0,
   layers:{
     src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
     trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
@@ -916,7 +922,8 @@ function trackKey(path){
 }
 function defaultTrackStyle(i){
   return {enabled:true, position:(S.style && S.style.position) || 'bottom',
-          color:TRACK_PALETTE[(i+1) % TRACK_PALETTE.length], font_size:0, bold:false};
+          offset:0, color:TRACK_PALETTE[(i+1) % TRACK_PALETTE.length],
+          font_size:0, bold:false};
 }
 function splitCueText(text){
   const parts = String(text || '').split('\n');
@@ -935,6 +942,7 @@ function setPrimaryTrack(data){
     id:'primary', key:trackKey(data.path), path:data.path || '',
     label:data.label || '主字幕', cues:S.cues, primary:true, enabled:true,
     position:(S.style && S.style.position) || 'bottom',
+    offset:(S.style && S.style.offset) || 0,
     color:'#FFFFFF', font_size:0, bold:false,
   };
   S.tracks = [p].concat(S.tracks.filter(t => !t.primary && t.key !== p.key));
@@ -989,6 +997,8 @@ function renderTrackBar(){
       ${t.primary ? '' : `
         <input type="color" class="tb-color" value="${escapeHtml(t.color)}" title="颜色">
         <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}" title="字号，0=跟随主字号">
+        <input type="number" class="tb-offset" min="-400" max="400" step="2"
+               value="${t.offset||0}" title="上下微调：正数上移、负数下移（像素）">
         <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>
         <button class="tb-del" title="移除这一轨">×</button>`}
     </div>`).join('');
@@ -1010,6 +1020,7 @@ function onTrackInput(e){
   }
   else if (el.classList.contains('tb-color')) t.color = el.value;
   else if (el.classList.contains('tb-size')) t.font_size = +el.value || 0;
+  else if (el.classList.contains('tb-offset')) t.offset = +el.value || 0;
   else if (el.classList.contains('tb-bold')) t.bold = el.checked;
   else return;
   applyOverlayStyle(); syncOverlay();
@@ -1065,7 +1076,8 @@ function applyOverlayStyle(){
   const ratio = shownH / vh;
   const base = st.font_size ? Number(st.font_size) : Math.round(vh * 0.05);
   const margin = st.margin ? Number(st.margin) : Math.round(vh * 0.05);
-  const px = (v) => Math.max(9, Math.round(v * ratio));
+  const px = (v) => Math.max(9, Math.round(v * ratio));   // 字号/边距，最小 9
+  const sc = (v) => Math.round(v * ratio);               // 微调允许负数，不能夹到 9
   const layers = st.layers || DEFAULT_STYLE.layers;
   const srcLayer = layers.src || {}, transLayer = layers.trans || {};
   const shadow = `0 1px ${Math.max(1, Math.round(st.outline * ratio))}px rgba(0,0,0,.95)`;
@@ -1099,35 +1111,50 @@ function applyOverlayStyle(){
   const pSize = srcLayer.font_size ? Number(srcLayer.font_size) : base;
   const tSize = transLayer.font_size ? Number(transLayer.font_size) : Math.round(base * 0.82);
   groups.push({el:$('#ovPrimary'), pos:st.position || 'bottom',
+               off:Number(st.offset) || 0,
                h:px(pSize * 1.5 + (hasTrans ? tSize * 1.5 : 0) + 8)});
   S.tracks.filter(t => !t.primary && t.enabled).forEach(tr => {
     const g = root.querySelector(`.ov-group[data-track="${tr.id}"]`);
     if (!g) return;
     const size = tr.font_size ? Number(tr.font_size) : base;
     const maxLines = Math.max(1, ...tr.cues.map(c => String(c.text||'').split('\n').length || 1));
-    groups.push({el:g, pos:tr.position || 'bottom', h:px(size * 1.5 * maxLines)});
+    groups.push({el:g, pos:tr.position || 'bottom', off:Number(tr.offset) || 0,
+                 h:px(size * 1.5 * maxLines)});
   });
   groups.forEach(g => { g.el.style.top=''; g.el.style.bottom=''; g.el.style.transform=''; });
   const byPos = {top:[], center:[], bottom:[]};
   groups.forEach(g => (byPos[g.pos] || byPos.bottom).push(g));
   const sum = (a) => a.reduce((s,x) => s + x.h, 0);
-  const place = (list, offset, isBottom) => {
-    let acc = offset;
-    if (isBottom){
-      // 先列出的轨离底边更远（视觉上更靠上）：原文在上、译文在下
+  // 微调：正数上移、负数下移。底/顶/中三种粗定位都能在此基础上自由挪
+  const place = (list, mode) => {
+    if (mode === 'bottom'){
+      let acc = 0;
       for (let k = list.length - 1; k >= 0; k--){
-        list[k].el.style.bottom = acc + 'px'; acc += list[k].h;
+        const g = list[k];
+        g.el.style.bottom = (px(margin) + sc(g.off) + acc) + 'px';
+        acc += g.h;
+      }
+    } else if (mode === 'center'){
+      const base0 = Math.max(0, Math.round((shownH - sum(list)) / 2));
+      let acc = 0;
+      for (const g of list){
+        g.el.style.top = Math.max(0, base0 - sc(g.off) + acc) + 'px';
+        acc += g.h;
       }
     } else {
-      for (const g of list){ g.el.style.top = acc + 'px'; acc += g.h; }
+      let acc = 0;
+      for (const g of list){
+        g.el.style.top = (Math.max(0, px(margin) - sc(g.off)) + acc) + 'px';
+        acc += g.h;
+      }
     }
   };
-  place(byPos.top, px(margin), false);
-  place(byPos.center, Math.max(0, Math.round((shownH - sum(byPos.center)) / 2)), false);
-  place(byPos.bottom, px(margin), true);
+  place(byPos.top, 'top');
+  place(byPos.center, 'center');
+  place(byPos.bottom, 'bottom');
 }
 
-const STYLE_IDS = ['stFont','stSize','stPos','stMargin','stOutline',
+const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline',
   'stSrcOn','stSrcColor','stSrcSize','stSrcBold',
   'stTransOn','stTransColor','stTransSize','stTransBold'];
 
@@ -1137,6 +1164,7 @@ function fillStyleForm(){
   $('#stSize').value = st.font_size || 0;
   $('#stPos').value = st.position || 'bottom';
   $('#stMargin').value = st.margin || 0;
+  $('#stOffset').value = st.offset || 0;
   $('#stOutline').value = st.outline != null ? st.outline : 2;
   const src = st.layers.src, trans = st.layers.trans;
   $('#stSrcOn').checked = src.enabled !== false;
@@ -1162,12 +1190,13 @@ function collectStyle(){
     outline: +$('#stOutline').value || 0,
     shadow: (S.style && S.style.shadow) || 1,
     position: $('#stPos').value,
+    offset: +$('#stOffset').value || 0,
     margin: +$('#stMargin').value || 0,
     layers: {src, trans},
     // 附加轨样式按文件名归档，下次打开同一批字幕自动恢复
     track_styles: S.tracks.filter(t => !t.primary).map(t => ({
       key:t.key, label:t.label, enabled:t.enabled, position:t.position,
-      color:t.color, font_size:t.font_size, bold:t.bold,
+      offset:t.offset || 0, color:t.color, font_size:t.font_size, bold:t.bold,
     })),
   };
 }
@@ -1189,7 +1218,8 @@ function buildRenderTracks(st){
       label:'原文',
       cues:rows.filter(r => r.src).map(r => ({start:r.start, end:r.end, text:r.src})),
       style:{enabled:true, position:st.position, color:srcL.color,
-             font_size:srcL.font_size || 0, bold:srcL.bold, ...common},
+             font_size:srcL.font_size || 0, bold:srcL.bold,
+             offset:st.offset || 0, ...common},
     });
   }
   if (hasTrans && transL.enabled){
@@ -1198,7 +1228,7 @@ function buildRenderTracks(st){
       cues:rows.filter(r => r.trans).map(r => ({start:r.start, end:r.end, text:r.trans})),
       style:{enabled:true, position:st.position, color:transL.color,
              font_size:transL.font_size || 0, font_scale:0.82,
-             bold:transL.bold, ...common},
+             bold:transL.bold, offset:st.offset || 0, ...common},
     });
   }
   S.tracks.filter(t => !t.primary && t.enabled).forEach(t => {
@@ -1206,7 +1236,8 @@ function buildRenderTracks(st){
       label:t.label,
       cues:t.cues.map(c => ({start:c.start, end:c.end, text:c.text})),
       style:{enabled:true, position:t.position, color:t.color,
-             font_size:t.font_size || 0, bold:t.bold, ...common},
+             font_size:t.font_size || 0, bold:t.bold,
+             offset:t.offset || 0, ...common},
     });
   });
   return out;

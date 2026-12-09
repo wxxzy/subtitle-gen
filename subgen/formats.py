@@ -163,6 +163,12 @@ def to_ass(
             str(cfg.get("position", "bottom")), 2)
         # 0 = 自动（界面默认），不要当成贴边
         margin_v = int(cfg.get("margin") or max(12, height * 0.05))
+        # 上下微调（正数上移）。居中用 Alignment=5，MarginV 不参与定位，
+        # 所以旧单轨接口只在顶/底生效；工作台走 to_ass_tracks，三种位置都支持。
+        offset = int(cfg.get("offset") or 0)
+        if offset:
+            margin_v = max(0, margin_v + offset) if align == 2 \
+                else max(0, margin_v - offset) if align == 8 else margin_v
     else:
         bold = 0
         color = "&H00FFFFFF&"
@@ -310,6 +316,8 @@ def to_ass_tracks(
             "outline": int(st.get("outline", outline)),
             "shadow": int(st.get("shadow", shadow)),
             "position": str(st.get("position") or "bottom"),
+            # 上下微调：正数上移、负数下移（单位=视频像素，按原始分辨率）
+            "offset": int(st.get("offset") or 0),
             "row_h": int(round(size * 1.5 * max_lines)),
         })
 
@@ -323,20 +331,22 @@ def to_ass_tracks(
             continue
         total = sum(x["row_h"] for x in items)
         if pos == "bottom":
-            # 先列出的离底边更远 -> 视觉上更靠上
+            # 先列出的离底边更远 -> 视觉上更靠上。
+            # 微调加在各自 MargiV 上：正数上移（距底更远），负数下移。
             acc = margin_v
             for k in range(len(items) - 1, -1, -1):
-                items[k]["margin_v"] = acc
+                items[k]["margin_v"] = max(0, acc + items[k]["offset"])
                 acc += items[k]["row_h"]
         elif pos == "center":
+            # 居中用「顶对齐 + 计算出的 MarginV」实现，这样微调才有地方加
             acc = max(0, int((height - total) / 2))
             for it in items:
-                it["margin_v"] = acc
+                it["margin_v"] = max(0, acc - it["offset"])
                 acc += it["row_h"]
         else:  # top
             acc = margin_v
             for it in items:
-                it["margin_v"] = acc
+                it["margin_v"] = max(0, acc - it["offset"])
                 acc += it["row_h"]
 
     align = {"top": 8, "center": 8, "bottom": 2}

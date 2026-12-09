@@ -86,12 +86,38 @@ def test_ass_tracks():
     chk("顶部轨独立定位（顶对齐 + 不与原文重叠）",
         fields[2][18] == "8" and mv[2] != mv[0], str(mv))
 
+    # 上下微调：正数上移
+    def margin_of(ass_text, name="TRK"):
+        line = next(l for l in ass_text.splitlines() if l.startswith("Style: " + name))
+        return int(line.split(",")[21])
+
+    def one(pos, offset):
+        return to_ass_tracks(
+            [{"cues": [{"start": 0, "end": 2, "text": "X"}],
+              "style": {"position": pos, "offset": offset, "font_size": 40}}],
+            width=1920, height=1080)
+
+    m_bottom = margin_of(one("bottom", 0))
+    m_bottom_up = margin_of(one("bottom", 50))
+    m_top = margin_of(one("top", 0))
+    m_top_up = margin_of(one("top", 50))
+    chk("底部微调 +50 -> 上移 50px", m_bottom_up == m_bottom + 50,
+        f"{m_bottom} -> {m_bottom_up}")
+    chk("顶部微调 +50 -> 上移 50px", m_top_up == max(0, m_top - 50),
+        f"{m_top} -> {m_top_up}")
+    chk("负数微调下移", margin_of(one("bottom", -30)) == max(0, m_bottom - 30))
+
     # 旧接口不受影响
     from subgen.segmenter import Cue
     legacy = to_ass([Cue(start=0, end=2, lines=["A"], trans_lines=["B"])],
                     width=1920, height=1080)
     chk("旧 to_ass 仍是单 Style", legacy.count("Style: Default") == 1)
     chk("旧 to_ass 仍是单 Event", legacy.count("Dialogue:") == 1)
+    legacy_up = to_ass([Cue(start=0, end=2, lines=["A"])], width=1920, height=1080,
+                       style={"position": "bottom", "offset": 40})
+    chk("旧 to_ass 也支持微调",
+        margin_of(legacy_up, "Default") == max(12, 1080 // 20) + 40,
+        str(margin_of(legacy_up, "Default")))
 
 
 # ------------------------------------------------------- [1b] 主界面预览双行
@@ -125,7 +151,16 @@ def test_preview_rows():
 
 # ---------------------------------------------------------------- [2] 后端桥接
 def test_review_backend():
-    banner("[2] review · 自动发现多语种 / 标签 / 多轨合成")
+    banner("[2] review · 默认样式 / 自动发现多语种 / 标签 / 多轨合成")
+    chk("默认字号 30 号", rv.DEFAULT_STYLE.get("font_size") == 30,
+        str(rv.DEFAULT_STYLE.get("font_size")))
+    chk("默认垂直微调为 0", rv.DEFAULT_STYLE.get("offset") == 0)
+    html = open(os.path.join(APP, "webui", "review.html"), encoding="utf-8").read()
+    chk("浮层默认无背景填充", "background:none" in html
+        and "rgba(0,0,0,.66)" not in html)
+    chk("样式面板有上下微调控件", 'id="stOffset"' in html)
+    chk("默认字号控件为 30", 'id="stSize" min="0" max="200" value="30"' in html)
+
     with tempfile.TemporaryDirectory() as d:
         video = os.path.join(d, "clip.mp4")
         with open(video, "wb") as f:
@@ -343,6 +378,14 @@ setTimeout(async () => {
     R.changedColor = S.tracks[2].color.toLowerCase();
     R.changedElColor = document.querySelector('#subOverlay .ov-group[data-track="'+S.tracks[2].id+'"] > div').style.color;
 
+    // 上下微调：主轨 +60px（画面缩放 0.5 -> 实际 30px）
+    const beforeBottom = parseFloat(document.getElementById('ovPrimary').style.bottom) || 0;
+    const offEl = document.getElementById('stOffset');
+    offEl.value = '60'; offEl.dispatchEvent(new Event('input', {bubbles:true}));
+    R.offsetCollected = S.style.offset;
+    R.offsetDelta = (parseFloat(document.getElementById('ovPrimary').style.bottom) || 0) - beforeBottom;
+    R.overlayBg = getComputedStyle(document.querySelector('.ov-group[data-extra] > div')).backgroundColor;
+
     // 追加一条字幕轨
     document.getElementById('btnAddTrack').click();
     await new Promise(r => setTimeout(r, 180));
@@ -422,6 +465,11 @@ def test_frontend():
         str(d.get("changedColor")))
     chk("改颜色后浮层跟着变", "0, 255, 0" in (d.get("changedElColor") or "")
         or (d.get("changedElColor") or "").lower() == "#00ff00", str(d.get("changedElColor")))
+    chk("上下微调值可收集", d.get("offsetCollected") == 60, str(d.get("offsetCollected")))
+    chk("微调让浮层上移（60px -> 30px）", abs((d.get("offsetDelta") or 0) - 30) <= 2,
+        str(d.get("offsetDelta")))
+    chk("浮层默认无背景填充", "rgba(0, 0, 0, 0)" in (d.get("overlayBg") or ""),
+        str(d.get("overlayBg")))
 
     chk("追加字幕轨成功", d.get("afterAdd") == 4, str(d.get("afterAdd")))
     chk("样式包含 3 条附加轨配置", d.get("styleSavedTracks") == 3,
