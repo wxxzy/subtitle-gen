@@ -170,12 +170,13 @@ button.icon-only svg{margin:0}
 .q-tag.ok{background:#d5f0e0;color:#0d7d3f}
 .q-tag.bad{background:#fadcdd;color:#b62b30}
 .q-tag.run{background:#fff2d9;color:#96650a}
-.q-x{
+.q-x,.q-re{
   border:none;background:transparent;color:#c3cbd6;padding:4px;border-radius:6px;
   line-height:0;flex-shrink:0;
 }
 .q-x:hover{background:#f1e9e9;color:var(--err)}
-.q-x svg{width:13px;height:13px;margin:0}
+.q-re:hover{background:var(--brand-soft);color:var(--brand-d)}
+.q-x svg,.q-re svg{width:13px;height:13px;margin:0}
 .q-prog{height:3px;background:#e8edf4;border-radius:2px;overflow:hidden;margin-top:5px}
 .q-prog i{display:block;height:100%;background:linear-gradient(90deg,#5b85f8,#3b6ef5);
   border-radius:2px;transition:width .3s ease}
@@ -748,6 +749,7 @@ input[type=number]{width:76px}
     <div class="modal-bd" id="pvBody"></div>
     <div class="modal-ft">
       <button id="btnPvOpen">打开文件所在目录</button>
+      <button id="btnPvRegen" title="按当前设置重跑，覆盖已生成的字幕">重新生成这条</button>
       <button class="primary" id="btnPvOk">知道了</button>
     </div>
   </div>
@@ -960,6 +962,9 @@ function renderQueue() {
         <div class="q-sub">${tagCls?`<span class="q-tag ${tagCls}">${label}</span>`:label}${dur}${sz}</div>
         ${err}${prog}
       </div>
+      ${st==='done'?`<button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
+      </button>`:''}
       <button class="q-x" data-del="${f.id}" title="移除" ${st==='run'?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button></div>`;
@@ -981,6 +986,14 @@ function bindQueueEvents() {
       const id = +b.dataset.del;
       S.queue = S.queue.filter(f => f.id !== id);
       renderQueue();
+    };
+  });
+  // 重新生成（已完成的行）
+  $$('#qList [data-re]').forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const f = S.queue.find(x => x.id === +b.dataset.re);
+      if (f) regenerate(f);
     };
   });
   // 拖拽排序
@@ -1478,8 +1491,11 @@ function initSettings() {
 }
 
 // ---------- 运行 ----------
-async function run() {
-  const todo = S.queue.filter(f => f.status !== 'done');
+// onlyPaths: 重新生成时只跑指定文件（否则默认跑所有未完成的）
+async function run(onlyPaths) {
+  const todo = (onlyPaths && onlyPaths.length)
+    ? S.queue.filter(f => onlyPaths.includes(f.path))
+    : S.queue.filter(f => f.status !== 'done');
   if (!todo.length) return;
   if (!S.queue.length) { toast('请先添加文件', 'err'); return; }
 
@@ -1854,11 +1870,14 @@ window.onDroppedPaths = function (paths) {
 };
 
 // ---------- 预览 ----------
+let pvPath = '';   // 当前预览对应的源文件路径（「重新生成」要用）
+
 function showPreview(file) {
   let rows = S.preview;
   if (file && file.preview && file.preview.length) rows = file.preview;
   if (!rows || !rows.length) { toast('暂无可预览的字幕内容', 'err'); return; }
 
+  pvPath = (file && file.path) || '';
   $('#pvTitle').textContent = file && file.name ? '字幕预览 · ' + file.name : '字幕预览';
   $('#pvBody').innerHTML = rows.map(c => `
     <div class="cue">
@@ -1891,9 +1910,35 @@ function initPreview() {
     }
   };
   $('#btnPvOpen').onclick = () => openOutput();
+  $('#btnPvRegen').onclick = () => {
+    $('#mask').classList.remove('on');
+    // 预览可能是从全局 S.preview 打开的（没带 file 对象），
+    // 这时pvPath 为空，退回找唯一一个已完成的文件。
+    let f = pvPath ? S.queue.find(x => x.path === pvPath) : null;
+    if (!f) {
+      const done = S.queue.filter(x => x.status === 'done');
+      if (done.length === 1) f = done[0];
+    }
+    if (!f) { toast('找不到对应的源文件，请把文件重新加入队列', 'err'); return; }
+    regenerate(f);
+  };
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') $('#mask').classList.remove('on');
   });
+}
+
+// 预览效果不满意时，把这条放回队列按当前设置重跑。
+// 只重跑这一个文件，不碰队列里其它已完成的任务。
+function regenerate(f) {
+  if (S.running) { toast('正在处理，请等当前任务结束', 'warn'); return; }
+  f.status = 'idle';
+  f.progress = null;
+  f.msg = '';
+  f.errorMsg = '';
+  f.preview = [];
+  renderQueue();
+  logLine(`重新生成：${f.name}（覆盖原字幕）`, 'stage');
+  run([f.path]);
 }
 
 // ---------- 打开目录 ----------
@@ -1945,7 +1990,8 @@ async function boot() {
     if (localStorage.getItem('subgen_log_hidden') === '1') toggleLog(false);
     else toggleLog(true);
   } catch (e) { toggleLog(true); }
-  $('#btnRun').onclick = run;
+  // 不能把 run 直接当回调：点击事件的 MouseEvent 会被当成 onlyPaths 传进去
+  $('#btnRun').onclick = () => run();
   $('#btnCancel').onclick = cancelJob;
   $('#btnOpenOut').onclick = openOutput;
   $('#btnReview').onclick = openReview;
