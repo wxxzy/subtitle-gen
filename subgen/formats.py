@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import os
-from typing import List, Sequence
+from typing import Any, Dict, List, Optional, Sequence
 
 from .segmenter import Cue
 
@@ -88,6 +88,18 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 DEFAULT_FONTS = ("Microsoft YaHei", "微软雅黑", "Noto Sans CJK SC", "Source Han Sans SC", "Arial")
 
 
+def auto_fontsize(width: int, height: int) -> int:
+    """未指定字号时按画面推算。竖屏要额外受宽度约束，否则一行字会溢出。"""
+    if width < height:
+        usable = width * 0.84
+        by_width = usable / 20          # 每行最多 20 个字
+        by_height = height * 0.045
+        size = int(min(by_width, by_height))
+    else:
+        size = int(height * 0.05)
+    return max(14, size)
+
+
 def ass_color(hex_color: str) -> str:
     """CSS #RRGGBB -> ASS &H00BBGGRR&（ASS 用 BGR，不是 RGB）。"""
     s = str(hex_color or "").strip().lstrip("#")
@@ -158,17 +170,7 @@ def to_ass(
         margin_v = max(12, int(height * 0.05))
 
     if fontsize <= 0:
-        if width < height:
-            # 竖屏：宽度是瓶颈。两侧各留 8%，按每行最多容纳的字数反推字号
-            usable = width * 0.84
-            per_line_max = 20
-            by_width = usable / per_line_max
-            by_height = height * 0.045
-            fontsize = int(min(by_width, by_height))
-        else:
-            # 横屏：高度是瓶颈
-            fontsize = int(height * 0.05)
-        fontsize = max(14, fontsize)
+        fontsize = auto_fontsize(width, height)
 
     tsize = int(trans_layer.get("font_size") or max(12, int(fontsize * 0.82)))
     tcolor = ass_color(trans_layer.get("color", "#FFFFD7"))
@@ -212,6 +214,157 @@ def to_ass(
             f"Dialogue: 0,{fmt_ass_ts(c.start)},{fmt_ass_ts(c.end)},Default,,0,0,0,,{body}"
         )
     return head + "\n".join(lines) + "\n"
+
+
+ASS_TRACKS_HEADER = """[Script Info]
+ScriptType: v4.00+
+WrapStyle: 2
+ScaledBorderAndShadow: yes
+YCbCr Matrix: TV.601
+PlayResX: {w}
+PlayResY: {h}
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+{styles}
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+"""
+
+ASS_STYLE_LINE = (
+    "Style: {name},{font},{size},{color},&H000000FF,&H00000000,&H80000000,"
+    "{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{align},20,20,{margin_v},1"
+)
+
+
+def to_ass_tracks(
+    tracks: Sequence[Dict[str, Any]],
+    *,
+    width: int = 1920,
+    height: int = 1080,
+    font: str = "Microsoft YaHei",
+    fontsize: int = 0,
+    outline: int = 2,
+    shadow: int = 1,
+    margin: int = 0,
+) -> str:
+    """把**多条字幕轨**合成一份 ASS —— 预览里叠几层，烧出来就是几层。
+
+    每条轨可以有自己的语言内容、颜色、字号、加粗和位置：
+      tracks = [
+        {"cues": [{"start":0,"end":2,"text":"Hello"}, ...],
+         "style": {"enabled":True,"position":"bottom","font_size":0,
+                   "font_scale":0.82,  # 可选：font_size=0 时相对主字号的比例
+                   "color":"#FFFFFF","bold":False}},
+        ...
+      ]
+
+    为什么每轨一个 Style 而不是一个 Style + 内联覆盖：
+      内联标签作用在 Dialogue 上，位置（Alignment/MarginV）却属于 Style，
+      没法逐条改。多轨要保证"英文在顶、中文在底"这种布局，只能各给一份样式。
+
+    同一位置的多轨会自动堆叠（靠 MarginV 累加错开），避免互相盖住：
+      - bottom：先列出的轨在**上方**（原文在上、译文在下的行业惯例）
+      - top / center：先列出的轨在**上方**
+    堆叠高度按每轨「最大行数 × 字号 × 1.5」预估并固定，行数变化时不会跳动。
+    """
+    base = fontsize if fontsize and fontsize > 0 else auto_fontsize(width, height)
+    margin_v = int(margin) if margin else max(12, int(height * 0.05))
+
+    def esc(s: str) -> str:
+        return s.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")
+
+    specs: List[Dict[str, Any]] = []
+    for i, t in enumerate(tracks or []):
+        st = t.get("style") or {}
+        if st.get("enabled") is False:
+            continue
+        raw = t.get("cues") or []
+        # 统一成 (start, end, text) —— 前端传 dict，内部也可能传 Cue
+        cues = []
+        for c in raw:
+            if isinstance(c, dict):
+                txt = str(c.get("text", "")).strip()
+                cs, ce = float(c.get("start", 0)), float(c.get("end", 0))
+            else:
+                txt = str(getattr(c, "text", "")).strip()
+                cs, ce = float(getattr(c, "start", 0)), float(getattr(c, "end", 0))
+            if txt:
+                cues.append((cs, ce, txt))
+        if not cues:
+            continue
+
+        # font_size=0 时按主字号缩放（译文默认 0.82 倍），未指定比例就用 1:1
+        scale = float(st.get("font_scale") or 1)
+        size = int(st.get("font_size") or round(base * scale)) or base
+        max_lines = max(1, max(len(x[2].split("\n")) for x in cues))
+        specs.append({
+            "idx": i,
+            "style_name": f"TRK{i}",
+            "cues": cues,
+            "font": str(st.get("font") or font),
+            "size": size,
+            "color": ass_color(st.get("color", "#FFFFFF")),
+            "bold": 1 if st.get("bold") else 0,
+            "outline": int(st.get("outline", outline)),
+            "shadow": int(st.get("shadow", shadow)),
+            "position": str(st.get("position") or "bottom"),
+            "row_h": int(round(size * 1.5 * max_lines)),
+        })
+
+    # ---- 按位置分组算垂直偏移 ----
+    groups: Dict[str, List[Dict[str, Any]]] = {"top": [], "center": [], "bottom": []}
+    for s in specs:
+        groups[s["position"] if s["position"] in groups else "bottom"].append(s)
+
+    for pos, items in groups.items():
+        if not items:
+            continue
+        total = sum(x["row_h"] for x in items)
+        if pos == "bottom":
+            # 先列出的离底边更远 -> 视觉上更靠上
+            acc = margin_v
+            for k in range(len(items) - 1, -1, -1):
+                items[k]["margin_v"] = acc
+                acc += items[k]["row_h"]
+        elif pos == "center":
+            acc = max(0, int((height - total) / 2))
+            for it in items:
+                it["margin_v"] = acc
+                acc += it["row_h"]
+        else:  # top
+            acc = margin_v
+            for it in items:
+                it["margin_v"] = acc
+                acc += it["row_h"]
+
+    align = {"top": 8, "center": 8, "bottom": 2}
+    style_lines = [
+        ASS_STYLE_LINE.format(
+            name=s["style_name"], font=s["font"], size=s["size"], color=s["color"],
+            bold=s["bold"], outline=s["outline"], shadow=s["shadow"],
+            align=align.get(s["position"], 2), margin_v=s["margin_v"],
+        )
+        for s in specs
+    ]
+    if not style_lines:
+        # 全被关掉时也要给 libass 一个合法样式，免得整份 ASS 被判为损坏
+        style_lines = [ASS_STYLE_LINE.format(
+            name="Default", font=font, size=base, color="&H00FFFFFF&",
+            bold=0, outline=outline, shadow=shadow, align=2, margin_v=margin_v)]
+
+    head = ASS_TRACKS_HEADER.format(w=width, h=height, styles="\n".join(style_lines))
+
+    events: List[str] = []
+    for s in specs:
+        for cs, ce, txt in s["cues"]:
+            body = esc(txt).replace("\n", "\\N")
+            events.append(
+                f"Dialogue: 0,{fmt_ass_ts(cs)},{fmt_ass_ts(ce)},"
+                f"{s['style_name']},,0,0,0,,{body}"
+            )
+    return head + "\n".join(events) + "\n"
 
 
 # ---------------------------------------------------------------------- LRC

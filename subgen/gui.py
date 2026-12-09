@@ -212,7 +212,8 @@ class GuiApi:
 
     # ---------------------------------------------------------- 校对工作台
 
-    def open_review(self, video_path: str = "", sub_path: str = "") -> Dict[str, Any]:
+    def open_review(self, video_path: str = "", sub_path: str = "",
+                    sub_paths: Optional[List] = None) -> Dict[str, Any]:
         """打开字幕校对工作台（独立窗口）。
 
         不传参数时，若队列里已有文件就用第一个。
@@ -237,7 +238,7 @@ class GuiApi:
             pass
 
         try:
-            ok = _open(vp, sub_path)
+            ok = _open(vp, sub_path, sub_paths)
             if not ok:
                 return {"ok": False, "error": "工作台界面文件缺失"}
             return {"ok": True}

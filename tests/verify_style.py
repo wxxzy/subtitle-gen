@@ -81,7 +81,8 @@ setTimeout(async () => {
     R.collected_pos = S.style.position;
     R.collected_trans_color = S.style.layers.trans.color;
     R.overlay_font = document.getElementById('subOverlaySrc').style.fontFamily;
-    R.overlay_pos = document.getElementById('subOverlay').style.top;
+    // 新版浮层：每条字幕轨一个绝对定位分组，主轨分组是 ovPrimary
+    R.overlay_pos = document.getElementById('ovPrimary').style.top;
 
     // 保存样式
     document.getElementById('stSave').click();

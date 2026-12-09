@@ -86,19 +86,52 @@ button.icon-only svg{margin:0}
 .stage .ph{color:#5b6474;font-size:13px;text-align:center;padding:20px}
 .stage .ph svg{width:40px;height:40px;margin-bottom:10px;opacity:.5}
 
-/* 浮层字幕 */
+/* 浮层字幕：每条字幕轨一个绝对定位的分组，可各自选 top/center/bottom。
+   组与组之间按预估高度累加错开，同位置的多语种不会互相盖住。 */
 .suboverlay{
-  position:absolute;left:0;right:0;bottom:6%;text-align:center;
-  pointer-events:none;padding:0 6%;z-index:5;
+  position:absolute;left:0;right:0;top:0;bottom:0;text-align:center;
+  pointer-events:none;z-index:5;overflow:hidden;
 }
-.suboverlay div{
+.ov-group{
+  position:absolute;left:0;right:0;padding:0 6%;text-align:center;
+  pointer-events:none;
+}
+.ov-group div{
   display:inline-block;background:rgba(0,0,0,.66);color:#fff;
   padding:3px 12px;border-radius:6px;font-size:19px;line-height:1.45;
   text-shadow:0 1px 3px rgba(0,0,0,.7);max-width:100%;white-space:pre-line;
   box-shadow:0 2px 10px rgba(0,0,0,.3);
 }
-.suboverlay div.hide{display:none}
-.suboverlay div + div{margin-top:4px}
+.ov-group div.hide{display:none}
+.ov-group div + div{margin-top:4px}
+.ov-group.hide{display:none}
+
+/* 字幕轨面板 */
+.track-bar{
+  flex-shrink:0;padding:9px 12px;border-bottom:1px solid var(--line);
+  background:#f7f9fc;display:flex;flex-direction:column;gap:6px;
+  max-height:210px;overflow:auto;
+}
+.tb-head{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--ink2)}
+.tb-head .tb-count{font-weight:400;color:var(--ink3);font-size:11px}
+.tb-head .grow{flex:1}
+.tb-head button{font-size:11.5px;padding:3px 9px}
+.tb-row{
+  display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;
+  padding:3px 5px;border-radius:5px;background:#fff;border:1px solid var(--line);
+}
+.tb-row.primary{background:#eef4ff;border-color:#cddcf7}
+.tb-row .tb-label{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+  font-weight:600;color:var(--ink)}
+.tb-row .tb-tag{font-size:10px;color:var(--ink3);font-weight:400}
+.tb-row select{width:66px;padding:2px 4px;font-size:11.5px}
+.tb-row input[type=number]{width:52px;padding:2px 4px;font-size:11.5px}
+.tb-row input[type=color]{width:30px;height:23px;padding:1px;border:1px solid var(--line);border-radius:4px;background:#fff}
+.tb-row input[type=checkbox]{accent-color:var(--brand)}
+.tb-row label{display:inline-flex;align-items:center;gap:3px;color:var(--ink2);white-space:nowrap}
+.tb-del{border:none;background:none;color:var(--ink3);cursor:pointer;font-size:15px;line-height:1;padding:0 3px}
+.tb-del:hover{color:var(--err)}
+.tb-hint{font-size:10.5px;color:var(--ink3);line-height:1.5}
 
 /* 样式面板 */
 .style-panel{
@@ -372,7 +405,7 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
       </div>
     </div>
     <div class="top-right">
-      <button id="btnLoadSub">
+      <button id="btnLoadSub" title="替换当前主字幕轨；要叠加其它语种请用「+ 添加字幕轨」">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>载入字幕
       </button>
       <button id="btnSave" class="primary">
@@ -391,8 +424,12 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <div style="font-size:11.5px;margin-top:4px;color:#4a5364">从主界面点「校对字幕」进入，或拖入视频</div>
         </div>
         <div class="suboverlay" id="subOverlay">
-          <div id="subOverlaySrc" class="hide"></div>
-          <div id="subOverlayTrans" class="hide"></div>
+          <!-- 主轨（可编辑）：单语一行；双语时原文 \n 译文 -->
+          <div class="ov-group hide" id="ovPrimary">
+            <div id="subOverlaySrc" class="hide"></div>
+            <div id="subOverlayTrans" class="hide"></div>
+          </div>
+          <!-- 附加语种轨：每个 .ov-group 对应一个字幕文件，动态插入 -->
         </div>
       </div>
 
@@ -439,6 +476,17 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <button data-f="all" class="on">全部</button>
           <button data-f="edited">已改</button>
         </div>
+      </div>
+      <!-- 字幕轨：多个语种同时叠加。每条轨可单独开关/定位/配色 -->
+      <div class="track-bar" id="trackBar">
+        <div class="tb-head">
+          <span>字幕轨</span>
+          <span class="tb-count" id="tbCount">0 条</span>
+          <span class="grow"></span>
+          <button class="ghost" id="btnAddTrack" title="载入其它语种的字幕文件，叠加显示（可多选）">+ 添加字幕轨</button>
+        </div>
+        <div id="trackList"></div>
+        <div class="tb-hint">多条轨会同时叠加显示；合成视频按同样配置一次烧录。主轨可在右侧逐句编辑，其余轨只读。</div>
       </div>
       <!-- 样式面板：默认收起，展开后视频区仍然可见，改样式即刻生效 -->
       <div class="style-panel" id="stylePanel" style="display:none">
@@ -570,6 +618,7 @@ const S = {
   speedIdx: 0,
   hasVideo: false,
   style: null,       // 字幕样式（与后端 DEFAULT_STYLE 同结构）
+  tracks: [],        // 字幕轨：[{id,key,path,label,cues,primary,enabled,position,color,font_size,bold}]
 };
 const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:0, color:'#FFFFFF', bold:false,
@@ -578,7 +627,10 @@ const DEFAULT_STYLE = {
     src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
     trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
   },
+  track_styles: [],  // 附加轨样式，按字幕文件名归档
 };
+// 第 2、3、4… 条轨给不同默认色，一眼能分清语种
+const TRACK_PALETTE = ['#FFFFFF','#FFFFD7','#B5E8FF','#FFE4B5','#E8B5FF','#B5FFC8'];
 const SPEEDS = [1.0, 1.25, 1.5, 2.0, 0.75, 0.5];
 
 let media = null;    // video 或 audio 元素
@@ -856,52 +908,171 @@ function syncCurrentByTime(t){
   syncOverlay();
 }
 
+// ==================== 多字幕轨 ====================
+/* 一条字幕轨 = 一个字幕文件。主轨（tracks[0]）可逐句编辑，
+   其余轨只读但会同时叠加在画面上。每轨有自己的时间轴、位置、颜色、字号。 */
+function trackKey(path){
+  return String(path || 'primary').replace(/\\/g,'/').split('/').pop().toLowerCase();
+}
+function defaultTrackStyle(i){
+  return {enabled:true, position:(S.style && S.style.position) || 'bottom',
+          color:TRACK_PALETTE[(i+1) % TRACK_PALETTE.length], font_size:0, bold:false};
+}
+function splitCueText(text){
+  const parts = String(text || '').split('\n');
+  return {src: parts[0] || '', trans: parts.slice(1).join('\n')};
+}
+function cueTextAt(cues, t){
+  // 各轨时间轴可能不同，必须按自己的时间找，不能共用主轨的 S.cur
+  for (let i = 0; i < cues.length; i++){
+    const c = cues[i];
+    if (t >= c.start - 0.2 && t <= c.end + 0.4) return String(c.text || '');
+  }
+  return '';
+}
+function setPrimaryTrack(data){
+  const p = {
+    id:'primary', key:trackKey(data.path), path:data.path || '',
+    label:data.label || '主字幕', cues:S.cues, primary:true, enabled:true,
+    position:(S.style && S.style.position) || 'bottom',
+    color:'#FFFFFF', font_size:0, bold:false,
+  };
+  S.tracks = [p].concat(S.tracks.filter(t => !t.primary && t.key !== p.key));
+  buildExtraOverlay();
+  renderTrackBar();
+}
+function addTrack(data){
+  if (!data || !data.cues) return false;
+  const key = trackKey(data.path);
+  if (S.tracks.some(t => t.key === key)) return false;   // 同一文件不重复叠加
+  const st = defaultTrackStyle(S.tracks.length);
+  const saved = ((S.style && S.style.track_styles) || []).find(x => x && x.key === key);
+  if (saved) Object.assign(st, saved);                   // 上次调好的样式继续生效
+  S.tracks.push({
+    id:'trk_' + S.tracks.length + '_' + key.replace(/[^a-z0-9]/gi,'').slice(0,18),
+    key, path:data.path || '', label:data.label || key,
+    cues:data.cues.map(c => ({...c})), primary:false, ...st,
+  });
+  buildExtraOverlay();
+  renderTrackBar();
+  return true;
+}
+function removeTrack(id){
+  const i = S.tracks.findIndex(t => t.id === id && !t.primary);
+  if (i < 0) return;
+  S.tracks.splice(i, 1);
+  buildExtraOverlay(); renderTrackBar(); applyOverlayStyle(); syncOverlay();
+}
+function buildExtraOverlay(){
+  const root = $('#subOverlay');
+  root.querySelectorAll('.ov-group[data-extra]').forEach(el => el.remove());
+  S.tracks.filter(t => !t.primary).forEach(t => {
+    const g = document.createElement('div');
+    g.className = 'ov-group hide'; g.dataset.track = t.id; g.dataset.extra = '1';
+    const d = document.createElement('div'); d.className = 'hide';
+    g.appendChild(d); root.appendChild(g);
+  });
+}
+function renderTrackBar(){
+  const box = $('#trackList'); if (!box) return;
+  $('#tbCount').textContent = S.tracks.length + ' 条';
+  box.innerHTML = S.tracks.map(t => `
+    <div class="tb-row ${t.primary ? 'primary' : ''}" data-id="${t.id}">
+      <label title="是否在画面上显示这一轨"><input type="checkbox" class="tb-on" ${t.enabled?'checked':''}> 显示</label>
+      <span class="tb-label" title="${escapeHtml(t.path)}">${escapeHtml(t.label)}</span>
+      ${t.primary ? '<span class="tb-tag">主轨 · 可编辑</span>' : ''}
+      <select class="tb-pos" title="这一轨的位置">
+        <option value="bottom" ${t.position==='bottom'?'selected':''}>底部</option>
+        <option value="center" ${t.position==='center'?'selected':''}>居中</option>
+        <option value="top" ${t.position==='top'?'selected':''}>顶部</option>
+      </select>
+      ${t.primary ? '' : `
+        <input type="color" class="tb-color" value="${escapeHtml(t.color)}" title="颜色">
+        <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}" title="字号，0=跟随主字号">
+        <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>
+        <button class="tb-del" title="移除这一轨">×</button>`}
+    </div>`).join('');
+  if (!S.tracks.length)
+    box.innerHTML = '<div class="tb-hint">还没有字幕轨，点「+ 添加字幕轨」可一次载入多个语种。</div>';
+}
+function onTrackInput(e){
+  const row = e.target.closest && e.target.closest('.tb-row');
+  if (!row) return;
+  const t = S.tracks.find(x => x.id === row.dataset.id); if (!t) return;
+  const el = e.target;
+  if (el.classList.contains('tb-on')) t.enabled = el.checked;
+  else if (el.classList.contains('tb-pos')){
+    if (t.primary){
+      S.style.position = el.value;
+      const sp = $('#stPos'); if (sp) sp.value = el.value;
+      t.position = el.value;
+    } else t.position = el.value;
+  }
+  else if (el.classList.contains('tb-color')) t.color = el.value;
+  else if (el.classList.contains('tb-size')) t.font_size = +el.value || 0;
+  else if (el.classList.contains('tb-bold')) t.bold = el.checked;
+  else return;
+  applyOverlayStyle(); syncOverlay();
+}
+function onTrackClick(e){
+  const btn = e.target.closest && e.target.closest('.tb-del');
+  if (btn){ const row = btn.closest('.tb-row'); if (row) removeTrack(row.dataset.id); }
+}
+
 function syncOverlay(){
   if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
-  const box = $('#subOverlay');
+  const root = $('#subOverlay'), pg = $('#ovPrimary');
   const srcEl = $('#subOverlaySrc'), transEl = $('#subOverlayTrans');
+  const layers = S.style.layers || DEFAULT_STYLE.layers;
   const c = S.cues[S.cur];
-  const show = $('#showOverlay').checked && c && media && !media.paused
-               && media.currentTime >= c.start - 0.2 && media.currentTime <= c.end + 0.4;
-  if (!show){
-    srcEl.classList.add('hide'); transEl.classList.add('hide');
+  // 预览不该只在播放中可见：暂停、点选某句、拖时间轴时也要能看到全部语种。
+  // 没有视频时用当前句起点当作时间点，保证纯字幕校对也有浮层。
+  const sw = $('#showOverlay');
+  const t = media ? media.currentTime : (c ? c.start + 0.1 : -1);
+  if (!sw || !sw.checked || t < 0){
+    pg.classList.add('hide');
+    root.querySelectorAll('.ov-group[data-extra]').forEach(g => g.classList.add('hide'));
     return;
   }
-  // 工作台里的字幕是单条 text，双语时两行：原文 \n 译文
-  const parts = String(c.text || '').split('\n');
-  const src = parts[0] || '', trans = parts.slice(1).join('\n');
-  srcEl.textContent = src;
-  transEl.textContent = trans;
-  srcEl.classList.toggle('hide', !src || !S.style.layers.src.enabled);
-  transEl.classList.toggle('hide', !trans || !S.style.layers.trans.enabled);
+  if (c && t >= c.start - 0.2 && t <= c.end + 0.4){
+    const {src, trans} = splitCueText(c.text);
+    srcEl.textContent = src; transEl.textContent = trans;
+    srcEl.classList.toggle('hide', !src || !(layers.src || {}).enabled);
+    transEl.classList.toggle('hide', !trans || !(layers.trans || {}).enabled);
+    pg.classList.toggle('hide', !src && !trans);
+  } else pg.classList.add('hide');
+
+  // 附加语种轨：按自己的时间轴独立取当前句
+  S.tracks.filter(x => !x.primary).forEach(tr => {
+    const g = root.querySelector(`.ov-group[data-track="${tr.id}"]`);
+    if (!g || !g.firstElementChild) return;
+    const txt = tr.enabled ? cueTextAt(tr.cues, t) : '';
+    g.firstElementChild.textContent = txt;
+    g.firstElementChild.classList.toggle('hide', !txt);
+    g.classList.toggle('hide', !txt);
+  });
   applyOverlayStyle();
 }
 
 // 把样式设置实时映射到浮层。字号按「视频原始分辨率 -> 屏幕显示尺寸」缩放，
 // 这样预览里的字号和烧录 ASS 里的字号是同一个视觉大小。
+// 同位置的多条轨按预估高度累加 MarginV 错开，避免互相盖住。
 function applyOverlayStyle(){
   if (!S.style) return;
-  const st = S.style, box = $('#subOverlay');
+  const st = S.style, root = $('#subOverlay');
   const vh = (media && media.videoHeight) || 1080;
   const shownH = (media && media.clientHeight) || vh;
   const ratio = shownH / vh;
-
   const base = st.font_size ? Number(st.font_size) : Math.round(vh * 0.05);
   const margin = st.margin ? Number(st.margin) : Math.round(vh * 0.05);
   const px = (v) => Math.max(9, Math.round(v * ratio));
-
-  box.style.top = 'auto'; box.style.bottom = 'auto'; box.style.transform = 'none';
-  if (st.position === 'top'){
-    box.style.top = px(margin) + 'px';
-  } else if (st.position === 'center'){
-    box.style.top = '50%'; box.style.transform = 'translateY(-50%)';
-  } else {
-    box.style.bottom = px(margin) + 'px';
-  }
+  const layers = st.layers || DEFAULT_STYLE.layers;
+  const srcLayer = layers.src || {}, transLayer = layers.trans || {};
+  const shadow = `0 1px ${Math.max(1, Math.round(st.outline * ratio))}px rgba(0,0,0,.95)`;
 
   for (const [sel, layer, fallback] of [
-    ['#subOverlaySrc', st.layers.src, base],
-    ['#subOverlayTrans', st.layers.trans, Math.round(base * 0.82)],
+    ['#subOverlaySrc', srcLayer, base],
+    ['#subOverlayTrans', transLayer, Math.round(base * 0.82)],
   ]){
     const el = $(sel);
     const size = layer.font_size ? Number(layer.font_size) : fallback;
@@ -909,8 +1080,51 @@ function applyOverlayStyle(){
     el.style.fontSize = px(size) + 'px';
     el.style.color = layer.color || '#FFFFFF';
     el.style.fontWeight = layer.bold ? '700' : '400';
-    el.style.textShadow = `0 1px ${Math.max(1, Math.round(st.outline*ratio))}px rgba(0,0,0,.95)`;
+    el.style.textShadow = shadow;
   }
+  S.tracks.filter(t => !t.primary).forEach(tr => {
+    const g = root.querySelector(`.ov-group[data-track="${tr.id}"]`);
+    if (!g || !g.firstElementChild) return;
+    const el = g.firstElementChild, size = tr.font_size ? Number(tr.font_size) : base;
+    el.style.fontFamily = `"${st.font}", 'Microsoft YaHei', sans-serif`;
+    el.style.fontSize = px(size) + 'px';
+    el.style.color = tr.color || '#FFFFFF';
+    el.style.fontWeight = tr.bold ? '700' : '400';
+    el.style.textShadow = shadow;
+  });
+
+  // ---- 分组定位 ----
+  const groups = [];
+  const hasTrans = S.cues.some(c => splitCueText(c.text).trans);
+  const pSize = srcLayer.font_size ? Number(srcLayer.font_size) : base;
+  const tSize = transLayer.font_size ? Number(transLayer.font_size) : Math.round(base * 0.82);
+  groups.push({el:$('#ovPrimary'), pos:st.position || 'bottom',
+               h:px(pSize * 1.5 + (hasTrans ? tSize * 1.5 : 0) + 8)});
+  S.tracks.filter(t => !t.primary && t.enabled).forEach(tr => {
+    const g = root.querySelector(`.ov-group[data-track="${tr.id}"]`);
+    if (!g) return;
+    const size = tr.font_size ? Number(tr.font_size) : base;
+    const maxLines = Math.max(1, ...tr.cues.map(c => String(c.text||'').split('\n').length || 1));
+    groups.push({el:g, pos:tr.position || 'bottom', h:px(size * 1.5 * maxLines)});
+  });
+  groups.forEach(g => { g.el.style.top=''; g.el.style.bottom=''; g.el.style.transform=''; });
+  const byPos = {top:[], center:[], bottom:[]};
+  groups.forEach(g => (byPos[g.pos] || byPos.bottom).push(g));
+  const sum = (a) => a.reduce((s,x) => s + x.h, 0);
+  const place = (list, offset, isBottom) => {
+    let acc = offset;
+    if (isBottom){
+      // 先列出的轨离底边更远（视觉上更靠上）：原文在上、译文在下
+      for (let k = list.length - 1; k >= 0; k--){
+        list[k].el.style.bottom = acc + 'px'; acc += list[k].h;
+      }
+    } else {
+      for (const g of list){ g.el.style.top = acc + 'px'; acc += g.h; }
+    }
+  };
+  place(byPos.top, px(margin), false);
+  place(byPos.center, Math.max(0, Math.round((shownH - sum(byPos.center)) / 2)), false);
+  place(byPos.bottom, px(margin), true);
 }
 
 const STYLE_IDS = ['stFont','stSize','stPos','stMargin','stOutline',
@@ -950,7 +1164,52 @@ function collectStyle(){
     position: $('#stPos').value,
     margin: +$('#stMargin').value || 0,
     layers: {src, trans},
+    // 附加轨样式按文件名归档，下次打开同一批字幕自动恢复
+    track_styles: S.tracks.filter(t => !t.primary).map(t => ({
+      key:t.key, label:t.label, enabled:t.enabled, position:t.position,
+      color:t.color, font_size:t.font_size, bold:t.bold,
+    })),
   };
+}
+
+// 把「主轨（可能双语）+ 各附加语种轨」展开成后端要的轨道清单。
+// 主轨拆成原文/译文两条，是为了保留译文小字号、不同颜色这些原有样式。
+function buildRenderTracks(st){
+  const out = [];
+  const common = {font:st.font, outline:st.outline, shadow:st.shadow, margin:st.margin};
+  const srcL = st.layers.src, transL = st.layers.trans;
+  const split = (c) => splitCueText(c.text);
+  const rows = S.cues.map(c => ({
+    start:c.start, end:c.end,
+    src:split(c).src, trans:split(c).trans,
+  }));
+  const hasTrans = rows.some(r => r.trans);
+  if (srcL.enabled){
+    out.push({
+      label:'原文',
+      cues:rows.filter(r => r.src).map(r => ({start:r.start, end:r.end, text:r.src})),
+      style:{enabled:true, position:st.position, color:srcL.color,
+             font_size:srcL.font_size || 0, bold:srcL.bold, ...common},
+    });
+  }
+  if (hasTrans && transL.enabled){
+    out.push({
+      label:'译文',
+      cues:rows.filter(r => r.trans).map(r => ({start:r.start, end:r.end, text:r.trans})),
+      style:{enabled:true, position:st.position, color:transL.color,
+             font_size:transL.font_size || 0, font_scale:0.82,
+             bold:transL.bold, ...common},
+    });
+  }
+  S.tracks.filter(t => !t.primary && t.enabled).forEach(t => {
+    out.push({
+      label:t.label,
+      cues:t.cues.map(c => ({start:c.start, end:c.end, text:c.text})),
+      style:{enabled:true, position:t.position, color:t.color,
+             font_size:t.font_size || 0, bold:t.bold, ...common},
+    });
+  });
+  return out;
 }
 
 function bindStyleUI(){
@@ -959,24 +1218,51 @@ function bindStyleUI(){
     p.style.display = p.style.display === 'none' ? '' : 'none';
     if (p.style.display !== 'none') applyOverlayStyle();
   };
+
+  // ---- 字幕轨面板 ----
+  $('#trackList').addEventListener('input', onTrackInput);
+  $('#trackList').addEventListener('change', onTrackInput);
+  $('#trackList').addEventListener('click', onTrackClick);
+  $('#btnAddTrack').onclick = async () => {
+    const api = window.pywebview && window.pywebview.api;
+    if (!api || !api.pick_subtitles){ toast('当前环境不支持追加字幕轨', 'warn'); return; }
+    try {
+      const items = await api.pick_subtitles();
+      let n = 0;
+      (items || []).forEach(it => { if (addTrack(it)) n++; });
+      if (n){
+        applyOverlayStyle(); syncOverlay();
+        toast(`已叠加 ${n} 条字幕轨（共 ${S.tracks.length} 条）`, 'ok');
+      }
+    } catch(e){ toast('添加失败：' + e, 'err'); }
+  };
+
   STYLE_IDS.forEach(id => {
     const el = $('#'+id);
     if (!el) return;
-    el.addEventListener('input', () => {
+    const onChange = () => {
       S.style = collectStyle();
+      // 主轨的位置与全局「位置」控件是同一个值，两处改动要同步
+      if (id === 'stPos'){
+        const p = S.tracks.find(t => t.primary);
+        if (p) p.position = S.style.position;
+        const sel = document.querySelector('#trackList .tb-row[data-id="primary"] .tb-pos');
+        if (sel) sel.value = S.style.position;
+      }
       applyOverlayStyle();
       syncOverlay();
-    });
-    el.addEventListener('change', () => {
-      S.style = collectStyle();
-      applyOverlayStyle();
-      syncOverlay();
-    });
+    };
+    el.addEventListener('input', onChange);
+    el.addEventListener('change', onChange);
   });
 
   $('#stReset').onclick = async () => {
     S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
-    fillStyleForm(); applyOverlayStyle(); syncOverlay();
+    S.tracks.forEach((t, i) => {
+      if (!t.primary) Object.assign(t, defaultTrackStyle(i));
+      else t.position = S.style.position;
+    });
+    fillStyleForm(); renderTrackBar(); applyOverlayStyle(); syncOverlay();
     try { await window.pywebview.api.save_style(S.style); } catch(e){}
     toast('已恢复默认样式');
   };
@@ -984,7 +1270,7 @@ function bindStyleUI(){
   $('#stSave').onclick = async () => {
     try {
       const r = await window.pywebview.api.save_style(collectStyle());
-      toast(r && r.ok ? '样式已保存到字幕同目录'
+      toast(r && r.ok ? '样式已保存到字幕同目录（含各字幕轨设置）'
                       : ('保存失败：' + ((r && r.error) || '未知错误')),
             r && r.ok ? 'ok' : 'err');
     } catch(e){ toast('保存失败：' + e, 'err'); }
@@ -996,9 +1282,10 @@ function bindStyleUI(){
     hint.textContent = '正在生成 ASS 并用 FFmpeg 烧录，请稍候…';
     try {
       S.style = collectStyle();
-      const r = await window.pywebview.api.render_video(S.style, S.cues);
+      const tracks = buildRenderTracks(S.style);
+      const r = await window.pywebview.api.render_video(S.style, S.cues, tracks);
       if (r && r.ok){
-        hint.innerHTML = '已合成：<span style="color:var(--brand-d)">'
+        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
         toast('合成完成', 'ok');
       } else {
@@ -1122,12 +1409,14 @@ function applySubtitle(data, opt){
   S.cues = data.cues.map(c => ({...c, orig: c.text}));
   S.cur = S.cues.length ? 0 : -1;
   S.dirty = false;
+  // 主轨与 S.cues 共用同一个数组，逐句编辑会同步反映到浮层/合成
+  setPrimaryTrack(data);
   renderCues();
   // 若还没视频、且传入了视频信息，顺带载入（失败不阻断）
   if (!opt.skipVideo && data.videoPath && !S.hasVideo){
     loadMedia(data.videoPath, data.videoUrl).catch(()=>{});
   }
-  toast(`已载入 ${S.cues.length} 句字幕`, 'ok');
+  if (!opt.silent) toast(`已载入 ${S.cues.length} 句字幕`, 'ok');
 }
 
 // ==================== 时间轴编辑器 ====================
@@ -1478,40 +1767,55 @@ async function boot(){
   bindUI();
   tlBind();
 
-  // 从主界面带着视频/字幕路径进来。
-  // 注意：视频和字幕的载入要**各自独立判断** ——
-  // 早期写成"有 videoUrl 才载字幕"，结果视频路径有问题时字幕也载不进来，
-  // 而校对字幕恰恰是核心功能，不该被视频问题连坐。
+  // 样式**先**载入：附加字幕轨要靠 track_styles 恢复上次调好的位置/颜色。
+  try {
+    const sr = await window.pywebview.api.get_style();
+    if (sr && sr.ok && sr.style) S.style = sr.style;
+  } catch(e){}
+  if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
+  if (!S.style.layers) S.style.layers = JSON.parse(JSON.stringify(DEFAULT_STYLE.layers));
+  if (!S.style.track_styles) S.style.track_styles = [];
+  bindStyleUI();
+  fillStyleForm();
+  renderTrackBar();
+
+  // 从主界面带着视频/**全部语种字幕**进来。
+  // 视频和字幕各自独立判断：视频路径有问题不该连累字幕校对。
   try {
     const init = await window.pywebview.api.review_init();
     if (init){
-      // 字幕优先载入（校对的主角）
-      if (init.subPath){
+      let paths = (init.subPaths && init.subPaths.length) ? init.subPaths.slice() : [];
+      if (!paths.length && init.subPath) paths = [init.subPath];
+      // 老后端或只给了一份：再问一次有没有同名字幕可以一起叠加
+      if (paths.length <= 1 && window.pywebview.api.get_track_files){
         try {
-          const r = await window.pywebview.api.load_subtitle(init.subPath);
-          if (r) applySubtitle(r, { skipVideo: true });
-        } catch(e){ toast('字幕载入失败：' + e, 'err'); }
+          const g = await window.pywebview.api.get_track_files();
+          ((g && g.files) || []).forEach(f => {
+            if (f && f.path && !paths.includes(f.path)) paths.push(f.path);
+          });
+        } catch(e){}
       }
+      let first = true;
+      for (const p of paths){
+        try {
+          const r = await window.pywebview.api.load_subtitle(p);
+          if (!r) continue;
+          if (first){ applySubtitle(r, {skipVideo:true, silent:true}); first = false; }
+          else addTrack(r);
+        } catch(e){ /* 单个字幕打不开，不影响其它轨 */ }
+      }
+      if (S.tracks.length > 1)
+        toast(`已叠加 ${S.tracks.length} 条字幕轨：${S.tracks.map(t => t.label).join(' / ')}`, 'ok');
+      else if (!first) toast(`已载入 ${S.cues.length} 句字幕`, 'ok');
       // 视频单独处理，失败不影响字幕
       if (init.videoPath){
-        try {
-          await loadMedia(init.videoPath, init.videoUrl || '');
-        } catch(e){ toast('视频载入失败，仍可编辑字幕', 'err'); }
+        try { await loadMedia(init.videoPath, init.videoUrl || ''); }
+        catch(e){ toast('视频载入失败，仍可编辑字幕', 'err'); }
       }
     }
-    // 字幕样式（上次调过的继续生效）
-    try {
-      const sr = await window.pywebview.api.get_style();
-      if (sr && sr.ok && sr.style) S.style = sr.style;
-      else if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
-    } catch(e){
-      if (!S.style) S.style = JSON.parse(JSON.stringify(DEFAULT_STYLE));
-    }
-    bindStyleUI();
-    fillStyleForm();
-    applyOverlayStyle();
-    syncOverlay();
   } catch(e){ /* 允许空启动 */ }
+  applyOverlayStyle();
+  syncOverlay();
 
   // 首帧渲染 + 提取波形
   tlRender();

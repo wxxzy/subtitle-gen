@@ -332,6 +332,7 @@ input[type=number]{width:76px}
 .cue-x{flex:1;min-width:0}
 .cue-src{font-size:13px;color:var(--ink);line-height:1.65}
 .cue-tr{font-size:12.5px;color:var(--brand-d);line-height:1.65;margin-top:3px}
+.cue-lang{display:inline-block;min-width:30px;margin-right:7px;font-size:10.5px;letter-spacing:.5px;color:var(--ink3);vertical-align:1px}
 
 /* ---------- Toast ---------- */
 #toasts{position:fixed;bottom:96px;right:24px;display:flex;flex-direction:column;
@@ -1879,14 +1880,15 @@ function showPreview(file) {
   if (!rows || !rows.length) { toast('暂无可预览的字幕内容', 'err'); return; }
 
   pvPath = (file && file.path) || '';
-  $('#pvTitle').textContent = file && file.name ? '字幕预览 · ' + file.name : '字幕预览';
+  const langTag = rows.some(c => c.trans) ? ' · 双语' : '';
+  $('#pvTitle').textContent = (file && file.name ? '字幕预览 · ' + file.name : '字幕预览') + langTag;
   $('#pvBody').innerHTML = rows.map(c => `
     <div class="cue">
       <div class="cue-n">${c.index}</div>
       <div class="cue-t">${fmtTs(c.start)} → ${fmtTs(c.end)}</div>
       <div class="cue-x">
-        <div class="cue-src">${escapeHtml(c.text)}</div>
-        ${c.trans ? `<div class="cue-tr">${escapeHtml(c.trans)}</div>` : ''}
+        <div class="cue-src"><span class="cue-lang">原文</span>${escapeHtml(c.text)}</div>
+        ${c.trans ? `<div class="cue-tr"><span class="cue-lang">译文</span>${escapeHtml(c.trans)}</div>` : ''}
       </div>
     </div>`).join('');
   $('#mask').classList.add('on');
@@ -1929,6 +1931,25 @@ function initPreview() {
   });
 }
 
+// 收集某个视频对应的**全部**语种字幕（源语言 / 译文 / 双语）。
+// 只挑一份传给工作台，浮层就只会有一种语言 —— 这正是"预览只看到一种"的根因。
+function subsFor(f) {
+  if (!f || !f.path) return [];
+  const base = baseName(f.path).replace(/\.[^.]+$/, '');
+  const seen = new Set(), subs = [];
+  S.outputs.forEach(p => {
+    if (!/\.(srt|ass|vtt)$/i.test(p)) return;
+    if (!baseName(p).includes(base)) return;
+    const key = p.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    subs.push(p);
+  });
+  const rank = (p) => /bilingual/i.test(p) ? 0 : 1;
+  subs.sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  return subs;
+}
+
 // 从预览弹层打开校对工作台，带上这条视频和刚生成的字幕。
 // 工作台里可以改字幕位置/字体/颜色、看实时浮层，并按同样样式合成视频。
 async function openStylePreview() {
@@ -1939,18 +1960,12 @@ async function openStylePreview() {
   }
   if (!f) { toast('找不到对应的源文件，请把文件重新加入队列', 'err'); return; }
 
-  // 从最近产出里挑对应字幕：优先双语版，其次同名词幕
-  const base = baseName(f.path).replace(/\.[^.]+$/, '');
-  const cands = S.outputs.filter(p => /\.(srt|ass|vtt)$/i.test(p));
-  const sub = cands.find(p => baseName(p).includes(base) && /bilingual/i.test(p))
-           || cands.find(p => baseName(p).includes(base))
-           || '';
-
+  const subs = subsFor(f);
   $('#mask').classList.remove('on');
   try {
-    const r = await window.pywebview.api.open_review(f.path, sub);
+    const r = await window.pywebview.api.open_review(f.path, subs[0] || '', subs);
     if (r && r.ok) {
-      logLine(`已打开样式预览：${f.name}${sub ? ' · ' + baseName(sub) : ''}`, 'ok');
+      logLine(`已打开样式预览：${f.name} · ${subs.length} 条字幕轨`, 'ok');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
@@ -2000,8 +2015,9 @@ async function openReview() {
   if (!video) {
     toast('请先添加一个视频，或在工作台里手动选择文件', 'err');
   }
+  const subs = subsFor(doneFile || S.queue[0]);
   try {
-    const r = await window.pywebview.api.open_review(video, '');
+    const r = await window.pywebview.api.open_review(video, subs[0] || '', subs);
     if (r && r.ok) {
       logLine('已打开字幕校对工作台', 'ok');
       toast('校对工作台已打开（独立窗口）', 'ok');

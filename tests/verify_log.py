@@ -129,8 +129,11 @@ def main() -> int:
 
     # 从 DOM 里提取日志行
     import re
+    # 日志行可能带 title（悬停看完整路径）、.m 也可能带 brk 类，
+    # 正则必须容忍这些属性，否则会把大部分行漏掉、误报「日志数量不足」。
     rows = re.findall(
-        r'<div class="lg ([a-z]+)"><span class="t">([^<]+)</span><span class="m">([^<]+)</span></div>',
+        r'<div class="lg ([a-z]+)"[^>]*><span class="t">([^<]+)</span>'
+        r'<span class="m[^"]*">([^<]*)</span></div>',
         dom,
     )
     print("=" * 62)
@@ -144,8 +147,11 @@ def main() -> int:
     cnt = re.search(r'id="logCnt"[^>]*>([^<]*)<', dom)
     print(f"\n计数标签: {cnt.group(1) if cnt else '?'}")
 
-    ok = len(rows) >= 10
-    print("\n" + ("✓ 日志功能正常" if ok else "✗ 日志数量不足，可能有问题"))
+    # 界面把进度阶段聚合成少量行（不刷屏是刻意设计），所以实际是 7 行左右；
+    # 判定标准改为「关键日志类型都出现」，比死守一个行数阈值更靠谱。
+    levels = {lv for lv, _ts, _txt in rows}
+    ok = len(rows) >= 6 and {"file", "ok", "err", "stage"} <= levels
+    print("\n" + ("✓ 日志功能正常" if ok else "✗ 日志缺失关键类型：" + str(sorted(levels))))
     return 0 if ok else 1
 
 

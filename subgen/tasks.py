@@ -253,6 +253,48 @@ def outdir_of(path: str, src: str) -> str:
     return path
 
 
+def build_preview_rows(variants, cues, src_lang_code: str = "",
+                       tgt_code: str = "") -> List[dict]:
+    """把导出的多个语种变体合并成「原文 + 译文」的预览行。
+
+    默认会产出「源语言 + 目标语言」两份单语文件，早期直接取 variants[0]，
+    多半是源语言文件 -> 主界面预览里译文永远空白，看起来就像只有一种语言。
+    优先用双语变体；没有就把两份单语按同一时间轴一一配对（翻译是一一对应
+    的，长度必然相同）；实在没有才退回单轨。
+    """
+    bi = next((v for v in variants if v[0].endswith(".bilingual")), None)
+    src_v = next((v for v in variants
+                  if v[2] == src_lang_code and v[0]
+                  and not v[0].endswith(".bilingual")), None)
+    tgt_v = next((v for v in variants
+                  if v[2] == tgt_code and v[0]
+                  and not v[0].endswith(".bilingual")), None)
+
+    rows: List[dict] = []
+    if bi is not None:
+        for c in bi[1]:
+            rows.append({
+                "start": c.start, "end": c.end,
+                "text": " ".join(c.lines),
+                "trans": " ".join(c.trans_lines) if c.trans_lines else "",
+            })
+    elif src_v and tgt_v and len(src_v[1]) == len(tgt_v[1]):
+        for a, b in zip(src_v[1], tgt_v[1]):
+            rows.append({
+                "start": a.start, "end": a.end,
+                "text": " ".join(a.lines),
+                "trans": " ".join(b.lines),
+            })
+    else:
+        for c in (variants[0][1] if variants else cues):
+            rows.append({
+                "start": c.start, "end": c.end,
+                "text": " ".join(c.lines),
+                "trans": " ".join(c.trans_lines) if c.trans_lines else "",
+            })
+    return rows
+
+
 # ------------------------------------------------------------------ 单文件
 
 def run_one(
@@ -553,15 +595,17 @@ def run_one(
 
         res.outputs = out_paths
 
-        # 字幕预览（GUI 用；CLI 忽略）
-        preview_src = variants[0][1] if variants else cues
-        for i, c in enumerate(preview_src[:200], 1):
+        # 字幕预览（GUI 用；CLI 忽略）。多语种合并逻辑抽到 build_preview_rows，
+        # 便于单独验证：预览里必须同时看得到原文和译文。
+        preview_rows = build_preview_rows(
+            variants, cues, src_lang_code, norm_lang(opts.translate) or "")
+        for i, row in enumerate(preview_rows[:200], 1):
             res.subtitle_preview.append({
                 "index": i,
-                "start": round(c.start, 3),
-                "end": round(c.end, 3),
-                "text": " ".join(c.lines),
-                "trans": " ".join(c.trans_lines) if c.trans_lines else "",
+                "start": round(row["start"], 3),
+                "end": round(row["end"], 3),
+                "text": row["text"],
+                "trans": row["trans"],
             })
 
         vid_out_dir = outdir_of(opts.output, src) or os.path.dirname(os.path.abspath(src))

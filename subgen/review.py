@@ -16,7 +16,7 @@ import json
 import os
 import sys
 import threading
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .mediaserve import get_server
 from .subio import SubCue, find_subtitles, read_subtitle, write_subtitle
@@ -36,6 +36,9 @@ DEFAULT_STYLE: Dict[str, Any] = {
         "src": {"enabled": True, "font_size": 0, "color": "#FFFFFF", "bold": False},
         "trans": {"enabled": True, "font_size": 0, "color": "#FFFFD7", "bold": False},
     },
+    # 每条「附加字幕轨」的独立样式，按字幕文件名归档（主轨沿用上面的全局样式）。
+    # 结构：[{key: 文件名, enabled, position, color, font_size, bold}]
+    "track_styles": [],
 }
 
 APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -57,32 +60,79 @@ def _media_type(path: str) -> str:
     return "audio"
 
 
-def prepare(video_path: str, sub_path: str = "") -> Dict[str, Any]:
-    """准备一次校对会话：注册媒体、找字幕、记录初始状态。"""
+# 文件名后缀 -> 语种标签。生成的文件形如 视频.en.srt / 视频.zh-en.bilingual.srt
+_LANG_LABELS = {
+    "zh": "中文", "zh-cn": "简体中文", "zh-hans": "简体中文",
+    "zh-tw": "繁体中文", "zh-hant": "繁体中文", "yue": "粤语",
+    "en": "English", "ja": "日本語", "ko": "한국어",
+    "fr": "Français", "de": "Deutsch", "es": "Español",
+    "ru": "Русский", "pt": "Português", "it": "Italiano",
+    "th": "ไทย", "vi": "Tiếng Việt", "ar": "العربية",
+}
+
+
+def subtitle_label(path: str) -> str:
+    """从字幕文件名猜一个能看懂的语种标签（只用于界面展示）。"""
+    name = os.path.basename(path or "")
+    stem = os.path.splitext(name)[0].lower()
+    if "bilingual" in stem:
+        return "双语"
+    parts = stem.split(".")
+    for p in reversed(parts[1:]):        # 跳过视频主名
+        if p in _LANG_LABELS:
+            return _LANG_LABELS[p]
+        if "-" in p:                     # 形如 zh-en
+            pair = [_LANG_LABELS.get(x, x) for x in p.split("-") if x]
+            if len(pair) > 1:
+                return " / ".join(pair)
+    return parts[-1] if len(parts) > 1 else "字幕"
+
+
+def prepare(video_path: str, sub_path: str = "",
+            sub_paths: Optional[List[str]] = None) -> Dict[str, Any]:
+    """准备一次校对会话：注册媒体、**找出全部同名字幕**、记录初始状态。
+
+    多语种的关键：过去只挑一个字幕文件塞进 subPath，工作台就只认得一种语言。
+    现在把「主界面刚产出的多份字幕」+「视频旁边的同名字幕」合并成 subPaths，
+    前端会一条条载成独立的字幕轨，叠加显示。
+    """
     video_path = os.path.abspath(video_path)
     url = ""
-    if os.path.isfile(video_path) and _media_type(video_path) == "video":
-        url = get_server().url_for(video_path)
-    elif os.path.isfile(video_path):
+    if os.path.isfile(video_path):
         url = get_server().url_for(video_path)
 
-    if not sub_path:
-        cands = find_subtitles(video_path)
-        # 优先中文/原文，其次任意
-        pick = ""
-        for c in cands:
-            n = os.path.basename(c).lower()
-            if n.endswith(".zh.srt") or n.endswith(".srt") and ".en." not in n:
-                pick = c
-                break
-        sub_path = pick or (cands[0] if cands else "")
+    cands: List[str] = []
+    # 1) 主界面传来的产出（最准，可能刚生成、还没被 find_subtitles 扫到）
+    for p in (sub_paths or []):
+        if p and os.path.isfile(p) and p.lower().endswith((".srt", ".vtt", ".ass")):
+            cands.append(os.path.abspath(p))
+    # 2) 视频同目录下的同名字幕
+    for p in find_subtitles(video_path):
+        cands.append(os.path.abspath(p))
+    # 3) 显式指定的主字幕放在最前
+    if sub_path and os.path.isfile(sub_path):
+        cands.insert(0, os.path.abspath(sub_path))
 
+    # 去重，保持顺序；双语文件排到最前，方便默认就看到「原文+译文」
+    seen = set()
+    ordered: List[str] = []
+    for p in cands:
+        key = os.path.normcase(p)
+        if key in seen:
+            continue
+        seen.add(key)
+        ordered.append(p)
+    ordered.sort(key=lambda p: (0 if "bilingual" in os.path.basename(p).lower() else 1,))
+    # sort 是稳定的：同为 0/1 时保持上面的顺序，主字幕仍在最前
+
+    primary = ordered[0] if ordered else ""
     with _INIT_LOCK:
         _INIT.clear()
         _INIT.update({
             "videoPath": video_path,
             "videoUrl": url,
-            "subPath": os.path.abspath(sub_path) if sub_path else "",
+            "subPath": primary,
+            "subPaths": ordered,
             "mediaType": _media_type(video_path),
         })
     return dict(_INIT)
@@ -173,12 +223,35 @@ class ReviewApi:
     def load_subtitle(self, path: str) -> Optional[Dict[str, Any]]:
         try:
             cues = read_subtitle(path)
+            p = os.path.abspath(path)
             return {
-                "path": os.path.abspath(path),
+                "path": p,
+                "label": subtitle_label(p),
                 "cues": [c.to_dict() for c in cues],
             }
         except Exception:
             return None
+
+    def get_track_files(self) -> Dict[str, Any]:
+        """列出本次会话会自动叠加的字幕轨（前端逐个 load_subtitle）。"""
+        with _INIT_LOCK:
+            paths = list(_INIT.get("subPaths") or [])
+        return {
+            "ok": True,
+            "files": [{"path": p, "label": subtitle_label(p)} for p in paths],
+        }
+
+    def pick_subtitles(self) -> List[Dict[str, Any]]:
+        """再选一个或多个字幕文件，追加成新的字幕轨（可一次选多个语种）。"""
+        r = _pick_file_multi(
+            "字幕文件 (*.srt;*.vtt)", "所有文件 (*.*)"
+        )
+        out = []
+        for p in r:
+            item = self.load_subtitle(p)
+            if item:
+                out.append(item)
+        return out
 
     def open_video(self) -> Optional[Dict[str, Any]]:
         """选一个视频/音频文件，返回可播放的 URL。"""
@@ -264,6 +337,8 @@ class ReviewApi:
                 for k, v in (data.get("layers") or {}).items():
                     layers[k] = {**DEFAULT_STYLE["layers"].get(k, {}), **(v or {})}
                 merged["layers"] = layers
+                ts = data.get("track_styles")
+                merged["track_styles"] = ts if isinstance(ts, list) else []
                 return {"ok": True, "style": merged, "path": p}
             except Exception as e:
                 return {"ok": False, "error": f"{type(e).__name__}: {e}",
@@ -282,15 +357,20 @@ class ReviewApi:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     def render_video(self, style: Dict[str, Any], cues: List[Dict[str, Any]],
-                     out_path: str = "") -> Dict[str, Any]:
+                     out_path: str = "",
+                     tracks: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
         """按当前样式和（可能已编辑的）字幕合成硬字幕视频。
 
         走 ASS 而不是 SRT + force_style：ASS 自带样式表，libass 直接读它，
         所以预览里调的字体/颜色/位置就是最终视频里的效果。
+
+        传了 tracks 就走「多字幕轨」：每条轨一份 Style，位置/颜色/字号各自独立，
+        同位置的轨自动堆叠。前端已经把主轨（可编辑）拆成原文/译文两条轨传过来，
+        所以这里只需把全局样式补进每条轨即可。
         """
         try:
             from .audio import FFmpeg
-            from .formats import to_ass
+            from .formats import to_ass, to_ass_tracks
             from .segmenter import Cue
 
             with _INIT_LOCK:
@@ -298,26 +378,55 @@ class ReviewApi:
             if not video or not os.path.isfile(video):
                 return {"ok": False, "error": "找不到视频文件"}
 
-            items: List[Cue] = []
-            for c in cues or []:
-                # 工作台的字幕是单条 text，双语时两行：原文 \n 译文
-                parts = str(c.get("text", "")).split("\n")
-                src = [parts[0]] if parts and parts[0].strip() else []
-                trans = parts[1:] if len(parts) > 1 else []
-                items.append(Cue(
-                    start=float(c.get("start", 0.0)),
-                    end=float(c.get("end", 0.0)),
-                    lines=[x for x in src if x.strip()],
-                    trans_lines=[x for x in trans if x.strip()],
-                ))
-            if not items:
-                return {"ok": False, "error": "没有字幕内容可合成"}
-
+            cfg = style or {}
             ff = FFmpeg()
             w, h = ff.video_size(video)
             ass_path = os.path.splitext(video)[0] + ".preview.ass"
+
+            if tracks:
+                specs = []
+                for t in tracks:
+                    st = dict(t.get("style") or {})
+                    # 兼容前端把样式字段平铺在轨对象上的写法
+                    for k in ("enabled", "position", "color", "font_size", "bold",
+                              "font", "outline", "shadow", "margin"):
+                        if k in t and k not in st:
+                            st[k] = t[k]
+                    st.setdefault("font", cfg.get("font") or "Microsoft YaHei")
+                    st.setdefault("outline", cfg.get("outline", 2))
+                    st.setdefault("shadow", cfg.get("shadow", 1))
+                    st.setdefault("margin", cfg.get("margin", 0))
+                    specs.append({"cues": t.get("cues") or [], "style": st})
+                content = to_ass_tracks(
+                    specs, width=w, height=h,
+                    font=cfg.get("font") or "Microsoft YaHei",
+                    fontsize=int(cfg.get("font_size") or 0),
+                    outline=int(cfg.get("outline") or 0),
+                    shadow=int(cfg.get("shadow") or 0),
+                    margin=int(cfg.get("margin") or 0),
+                )
+                n_tracks = len(specs)
+            else:
+                # 旧调用（单轨）：行为完全不变
+                items: List[Cue] = []
+                for c in cues or []:
+                    # 工作台的字幕是单条 text，双语时两行：原文 \n 译文
+                    parts = str(c.get("text", "")).split("\n")
+                    src = [parts[0]] if parts and parts[0].strip() else []
+                    trans = parts[1:] if len(parts) > 1 else []
+                    items.append(Cue(
+                        start=float(c.get("start", 0.0)),
+                        end=float(c.get("end", 0.0)),
+                        lines=[x for x in src if x.strip()],
+                        trans_lines=[x for x in trans if x.strip()],
+                    ))
+                if not items:
+                    return {"ok": False, "error": "没有字幕内容可合成"}
+                content = to_ass(items, width=w, height=h, style=cfg)
+                n_tracks = 1
+
             with open(ass_path, "w", encoding="utf-8") as f:
-                f.write(to_ass(items, width=w, height=h, style=style or {}))
+                f.write(content)
 
             out = out_path or (os.path.splitext(video)[0] + ".styled.mp4")
             ff.burn(video, ass_path, out)
@@ -325,6 +434,7 @@ class ReviewApi:
                 "ok": True,
                 "path": os.path.abspath(out),
                 "ass": os.path.abspath(ass_path),
+                "tracks": n_tracks,
             }
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
@@ -364,6 +474,24 @@ def _pick_file(*file_types: str) -> str:
         return ""
 
 
+def _pick_file_multi(*file_types: str) -> List[str]:
+    """多选文件对话框，用于一次性追加多个语种的字幕轨。"""
+    try:
+        import webview
+        w = _window()
+        if w is None:
+            return []
+        r = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+                                 file_types=file_types)
+        if not r:
+            return []
+        if isinstance(r, (list, tuple)):
+            return [str(x) for x in r]
+        return [str(r)]
+    except Exception:
+        return []
+
+
 def _save_file(*file_types: str) -> str:
     try:
         import webview
@@ -398,11 +526,12 @@ def _window():
         return None
 
 
-def open_review(video_path: str, sub_path: str = "") -> bool:
-    """在独立窗口里打开校对工作台。"""
+def open_review(video_path: str, sub_path: str = "",
+                sub_paths: Optional[List[str]] = None) -> bool:
+    """在独立窗口里打开校对工作台。sub_paths 为该视频的全部语种字幕。"""
     if not os.path.isfile(REVIEW_HTML):
         return False
-    prepare(video_path, sub_path)
+    prepare(video_path, sub_path, sub_paths)
 
     import webview
     api = ReviewApi()
