@@ -503,8 +503,8 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
             <option value="top">顶部</option>
           </select>
           <label title="在所选位置的基础上上下微调">微调</label>
-          <input type="number" id="stOffset" min="-400" max="400" step="2" value="0"
-                 title="上下微调：正数上移、负数下移（按视频原始像素）">
+          <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="0"
+                 title="上下微调：正数上移、负数下移（按视频原始像素；范围足够跨越整个画面）">
         </div>
         <div class="sp-row">
           <label>字号</label>
@@ -997,8 +997,8 @@ function renderTrackBar(){
       ${t.primary ? '' : `
         <input type="color" class="tb-color" value="${escapeHtml(t.color)}" title="颜色">
         <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}" title="字号，0=跟随主字号">
-        <input type="number" class="tb-offset" min="-400" max="400" step="2"
-               value="${t.offset||0}" title="上下微调：正数上移、负数下移（像素）">
+        <input type="number" class="tb-offset" min="-3000" max="3000" step="2"
+               value="${t.offset||0}" title="上下微调：正数上移、负数下移（像素，范围可跨整个画面）">
         <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>
         <button class="tb-del" title="移除这一轨">×</button>`}
     </div>`).join('');
