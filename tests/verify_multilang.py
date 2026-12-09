@@ -166,7 +166,7 @@ def test_review_backend():
     banner("[2] review · 默认样式 / 自动发现多语种 / 标签 / 多轨合成")
     chk("默认字号 30 号", rv.DEFAULT_STYLE.get("font_size") == 30,
         str(rv.DEFAULT_STYLE.get("font_size")))
-    chk("默认垂直微调为 200", rv.DEFAULT_STYLE.get("offset") == 200,
+    chk("默认垂直微调为 0", rv.DEFAULT_STYLE.get("offset") == 0,
         str(rv.DEFAULT_STYLE.get("offset")))
     chk("默认描边色为黑", rv.DEFAULT_STYLE.get("outline_color") == "#000000",
         str(rv.DEFAULT_STYLE.get("outline_color")))
@@ -176,7 +176,7 @@ def test_review_backend():
     chk("样式面板有上下微调控件", 'id="stOffset"' in html)
     chk("样式面板有描边色控件", 'id="stOutlineColor"' in html)
     chk("默认字号控件为 30", 'id="stSize" min="0" max="200" value="30"' in html)
-    chk("默认微调控件为 200", 'id="stOffset" min="-3000" max="3000" step="2" value="200"' in html)
+    chk("默认微调控件为 0", 'id="stOffset" min="-3000" max="3000" step="2" value="0"' in html)
 
     with tempfile.TemporaryDirectory() as d:
         video = os.path.join(d, "clip.mp4")
@@ -252,6 +252,15 @@ def test_review_backend():
             chk("ASS 含三个语种文本",
                 all(x in ass for x in ("Hello", "你好", "こんにちは")), ass[-400:])
             chk("ASS 是 3 个 Style", ass.count("Style: TRK") == 3, str(ass.count("Style: TRK")))
+            # 回归：前端曾把 tracks 当第 3 个位置参数传进来，被误当成 out_path。
+            # 现在后端要能识别并归一化，不能再出现「合成失败」。
+            r_pos = api.render_video(style, [{"start": 0, "end": 2, "text": "Hello"}], tracks)
+            chk("tracks 误传为第 3 参数也能合成", r_pos.get("ok") is True, str(r_pos))
+            chk("误传时仍按 3 条轨处理", r_pos.get("tracks") == 3, str(r_pos.get("tracks")))
+            chk("误传时不会生成奇怪文件名",
+                os.path.basename(r_pos.get("path", "")).endswith(".styled.mp4"),
+                str(r_pos.get("path")))
+
             # 旧调用（不传 tracks）仍走单轨路径
             r2 = api.render_video(style, [{"start": 0, "end": 2, "text": "Hello\n你好"}])
             chk("不传 tracks 时兼容旧单轨", r2.get("ok") is True, str(r2))
@@ -307,7 +316,7 @@ const CUES = __CUES__;
 const STYLE_MOCK = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
   outline:2, outline_color:'#000000', shadow:1,
-  position:'bottom', offset:200, margin:0,
+  position:'bottom', offset:0, margin:0,
   layers:{src:{enabled:true,font_size:0,color:'#FFFFFF',bold:false},
           trans:{enabled:true,font_size:0,color:'#FFFFD7',bold:false}},
   track_styles:[{key:'clip.en.srt', enabled:true, position:'top',
@@ -341,8 +350,8 @@ window.pywebview = { api: {
   pick_subtitle: async () => null,
   pick_subtitles: async () => ([{path:'C:\\\\fake\\\\clip.fr.srt',
      label:'Français', cues:JSON.parse(JSON.stringify(CUES.fr))}]),
-  render_video: async (s, cues, tracks) => {
-    window.__renderCalls.push({style:s, cues, tracks});
+  render_video: async (s, cues, out_path, tracks) => {
+    window.__renderCalls.push({style:s, cues, out_path, tracks});
     return {ok:true, path:'C:\\\\fake\\\\clip.styled.mp4', tracks:(tracks||[]).length};
   },
 }};
@@ -396,11 +405,11 @@ setTimeout(async () => {
     R.changedColor = S.tracks[2].color.toLowerCase();
     R.changedElColor = document.querySelector('#subOverlay .ov-group[data-track="'+S.tracks[2].id+'"] > div').style.color;
 
-    // 上下微调：默认 200，改成 260（画面缩放 0.5 -> 实际再上移 30px）
+    // 上下微调：默认 0，改成 60（画面缩放 0.5 -> 实际上移 30px）
     R.defaultOffset = document.getElementById('stOffset').value;
     const beforeBottom = parseFloat(document.getElementById('ovPrimary').style.bottom) || 0;
     const offEl = document.getElementById('stOffset');
-    offEl.value = '260'; offEl.dispatchEvent(new Event('input', {bubbles:true}));
+    offEl.value = '60'; offEl.dispatchEvent(new Event('input', {bubbles:true}));
     R.offsetCollected = S.style.offset;
     R.offsetDelta = (parseFloat(document.getElementById('ovPrimary').style.bottom) || 0) - beforeBottom;
     R.overlayBg = getComputedStyle(document.querySelector('.ov-group[data-extra] > div')).backgroundColor;
@@ -421,6 +430,7 @@ setTimeout(async () => {
     document.getElementById('stRender').click();
     await new Promise(r => setTimeout(r, 220));
     const call = window.__renderCalls[0] || {};
+    R.renderOutPath = call.out_path;
     R.renderTracks = (call.tracks || []).length;
     R.renderLabels = (call.tracks || []).map(t => t.label);
     R.renderTexts = (call.tracks || []).map(t => (t.cues||[]).map(c => c.text).join('/')).join('|');
@@ -490,9 +500,9 @@ def test_frontend():
         str(d.get("changedColor")))
     chk("改颜色后浮层跟着变", "0, 255, 0" in (d.get("changedElColor") or "")
         or (d.get("changedElColor") or "").lower() == "#00ff00", str(d.get("changedElColor")))
-    chk("微调默认 200", d.get("defaultOffset") == "200", str(d.get("defaultOffset")))
-    chk("上下微调值可收集", d.get("offsetCollected") == 260, str(d.get("offsetCollected")))
-    chk("微调让浮层再上移 30px", abs((d.get("offsetDelta") or 0) - 30) <= 2,
+    chk("微调默认 0", d.get("defaultOffset") == "0", str(d.get("defaultOffset")))
+    chk("上下微调值可收集", d.get("offsetCollected") == 60, str(d.get("offsetCollected")))
+    chk("微调让浮层上移 30px", abs((d.get("offsetDelta") or 0) - 30) <= 2,
         str(d.get("offsetDelta")))
     chk("浮层默认无背景填充", "rgba(0, 0, 0, 0)" in (d.get("overlayBg") or ""),
         str(d.get("overlayBg")))
@@ -507,6 +517,8 @@ def test_frontend():
     chk("样式包含 3 条附加轨配置", d.get("styleSavedTracks") == 3,
         str(d.get("styleSavedTracks")))
     # 主轨双语 -> 原文 + 译文两条，再加 3 条附加轨 = 5
+    chk("合成调用第 3 参数是空输出路径", d.get("renderOutPath") == "",
+        str(d.get("renderOutPath")))
     chk("合成带上全部轨（5 条）", d.get("renderTracks") == 5, str(d.get("renderTracks")))
     chk("合成含各语种文本",
         all(x in (d.get("renderTexts") or "") for x in ("Hello", "你好", "こんにちは", "Bonjour")),

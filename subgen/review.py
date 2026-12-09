@@ -32,7 +32,7 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "outline_color": "#000000",  # 描边颜色：白字压白背景时靠它保证可读
     "shadow": 1,
     "position": "bottom",    # top | center | bottom（粗定位）
-    "offset": 200,           # 上下微调，正数上移、负数下移（视频像素）
+    "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
     "margin": 0,             # 0 = 自动（画面高度的 5%）
     "layers": {
         "src": {"enabled": True, "font_size": 0, "color": "#FFFFFF", "bold": False},
@@ -336,13 +336,11 @@ class ReviewApi:
                 merged.update(data)
                 # 旧样式文件升级（用 outline_color 判断新旧）：
                 #   - 补默认黑边
-                #   - 老版本「0 号=自动 / offset 0=不偏移」换成新默认 30 号 / 上移 200
+                #   - 老版本「0 号=自动」换成新默认 30 号
                 if "outline_color" not in data:
                     merged["outline_color"] = DEFAULT_STYLE["outline_color"]
                     if not data.get("font_size"):
                         merged["font_size"] = DEFAULT_STYLE["font_size"]
-                    if not data.get("offset"):
-                        merged["offset"] = DEFAULT_STYLE["offset"]
                 merged.setdefault("offset", DEFAULT_STYLE["offset"])
                 merged.setdefault("outline_color", DEFAULT_STYLE["outline_color"])
                 # 分层字段逐个补齐，旧样式文件也能用
@@ -385,6 +383,12 @@ class ReviewApi:
             from .audio import FFmpeg
             from .formats import to_ass, to_ass_tracks
             from .segmenter import Cue
+
+            # 防呆：前端曾把 tracks 当成第 3 个参数传进来（历史调用顺序），
+            # 结果被当成输出路径交给 FFmpeg，直接 TypeError -> "合成失败"。
+            # 这里做一次归一化，两种调用顺序都不会再炸。
+            if isinstance(out_path, (list, tuple)) and not tracks:
+                tracks, out_path = list(out_path), ""
 
             with _INIT_LOCK:
                 video = _INIT.get("videoPath", "")

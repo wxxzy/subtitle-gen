@@ -503,8 +503,8 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
             <option value="top">顶部</option>
           </select>
           <label title="在所选位置的基础上上下微调">微调</label>
-          <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="200"
-                 title="上下微调：正数上移、负数下移（默认上移 200px；范围足够跨越整个画面）">
+          <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="0"
+                 title="上下微调：正数上移、负数下移（范围足够跨越整个画面）">
         </div>
         <div class="sp-row">
           <label>字号</label>
@@ -631,7 +631,7 @@ const S = {
 const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
   outline:2, outline_color:'#000000', shadow:1,
-  position:'bottom', offset:200, margin:0,
+  position:'bottom', offset:0, margin:0,
   layers:{
     src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
     trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
@@ -1326,7 +1326,10 @@ function bindStyleUI(){
     try {
       S.style = collectStyle();
       const tracks = buildRenderTracks(S.style);
-      const r = await window.pywebview.api.render_video(S.style, S.cues, tracks);
+      // 第 3 个参数是 out_path，必须留空；tracks 放第 4 个。
+      // （早期写成 render_video(style, cues, tracks) 会把轨道数组当输出路径，
+      //   后端交给 FFmpeg 后必然报 TypeError，表现为"合成失败"。）
+      const r = await window.pywebview.api.render_video(S.style, S.cues, '', tracks);
       if (r && r.ok){
         hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
