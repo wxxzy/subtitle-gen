@@ -78,7 +78,7 @@ PlayResY: {h}
 
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
-Style: Default,{font},{size},{color},&H000000FF,&H00000000,&H80000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{align},20,20,{margin_v},1
+Style: Default,{font},{size},{color},&H000000FF,{outline_color},&H80000000,{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{align},20,20,{margin_v},1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
@@ -175,6 +175,11 @@ def to_ass(
         align = 2
         margin_v = max(12, int(height * 0.05))
 
+    # 描边颜色：白字压在白背景上时，靠这一圈颜色把字"抠"出来。
+    # 不传 style 时保持旧版黑边，行为不变。
+    outline_color = (ass_color(cfg.get("outline_color") or "#000000")
+                     if cfg else "&H00000000&")
+
     if fontsize <= 0:
         fontsize = auto_fontsize(width, height)
 
@@ -188,6 +193,7 @@ def to_ass(
         font=font,
         size=fontsize,
         color=color.rstrip("&"),   # 与旧版样式行格式完全一致
+        outline_color=outline_color.rstrip("&"),
         bold=bold,
         outline=outline,
         shadow=shadow,
@@ -239,7 +245,7 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
 
 ASS_STYLE_LINE = (
-    "Style: {name},{font},{size},{color},&H000000FF,&H00000000,&H80000000,"
+    "Style: {name},{font},{size},{color},&H000000FF,{outline_color},&H80000000,"
     "{bold},0,0,0,100,100,0,0,1,{outline},{shadow},{align},20,20,{margin_v},1"
 )
 
@@ -262,7 +268,7 @@ def to_ass_tracks(
         {"cues": [{"start":0,"end":2,"text":"Hello"}, ...],
          "style": {"enabled":True,"position":"bottom","font_size":0,
                    "font_scale":0.82,  # 可选：font_size=0 时相对主字号的比例
-                   "color":"#FFFFFF","bold":False}},
+                   "color":"#FFFFFF","outline_color":"#000000","bold":False}},
         ...
       ]
 
@@ -312,6 +318,7 @@ def to_ass_tracks(
             "font": str(st.get("font") or font),
             "size": size,
             "color": ass_color(st.get("color", "#FFFFFF")),
+            "outline_color": ass_color(st.get("outline_color", "#000000")),
             "bold": 1 if st.get("bold") else 0,
             "outline": int(st.get("outline", outline)),
             "shadow": int(st.get("shadow", shadow)),
@@ -353,6 +360,7 @@ def to_ass_tracks(
     style_lines = [
         ASS_STYLE_LINE.format(
             name=s["style_name"], font=s["font"], size=s["size"], color=s["color"],
+            outline_color=s["outline_color"],
             bold=s["bold"], outline=s["outline"], shadow=s["shadow"],
             align=align.get(s["position"], 2), margin_v=s["margin_v"],
         )
@@ -362,7 +370,8 @@ def to_ass_tracks(
         # 全被关掉时也要给 libass 一个合法样式，免得整份 ASS 被判为损坏
         style_lines = [ASS_STYLE_LINE.format(
             name="Default", font=font, size=base, color="&H00FFFFFF&",
-            bold=0, outline=outline, shadow=shadow, align=2, margin_v=margin_v)]
+            outline_color="&H00000000&", bold=0, outline=outline,
+            shadow=shadow, align=2, margin_v=margin_v)]
 
     head = ASS_TRACKS_HEADER.format(w=width, h=height, styles="\n".join(style_lines))
 

@@ -503,8 +503,8 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
             <option value="top">顶部</option>
           </select>
           <label title="在所选位置的基础上上下微调">微调</label>
-          <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="0"
-                 title="上下微调：正数上移、负数下移（按视频原始像素；范围足够跨越整个画面）">
+          <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="200"
+                 title="上下微调：正数上移、负数下移（默认上移 200px；范围足够跨越整个画面）">
         </div>
         <div class="sp-row">
           <label>字号</label>
@@ -513,6 +513,8 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <input type="number" id="stMargin" min="0" max="400" value="0" title="0=自动">
           <label>描边</label>
           <input type="number" id="stOutline" min="0" max="10" value="2">
+          <label title="白字压白背景时，把描边改成深色就能看清">描边色</label>
+          <input type="color" id="stOutlineColor" value="#000000" title="描边颜色">
         </div>
         <div class="sp-row">
           <label><input type="checkbox" id="stSrcOn" checked> 原文</label>
@@ -628,7 +630,8 @@ const S = {
 };
 const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
-  outline:2, shadow:1, position:'bottom', offset:0, margin:0,
+  outline:2, outline_color:'#000000', shadow:1,
+  position:'bottom', offset:200, margin:0,
   layers:{
     src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
     trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
@@ -922,7 +925,9 @@ function trackKey(path){
 }
 function defaultTrackStyle(i){
   return {enabled:true, position:(S.style && S.style.position) || 'bottom',
-          offset:0, color:TRACK_PALETTE[(i+1) % TRACK_PALETTE.length],
+          // 新轨默认与主轨同高，避免一加进来就比主轨低 200px
+          offset:(S.style && S.style.offset) || 0,
+          color:TRACK_PALETTE[(i+1) % TRACK_PALETTE.length],
           font_size:0, bold:false};
 }
 function splitCueText(text){
@@ -1080,7 +1085,11 @@ function applyOverlayStyle(){
   const sc = (v) => Math.round(v * ratio);               // 微调允许负数，不能夹到 9
   const layers = st.layers || DEFAULT_STYLE.layers;
   const srcLayer = layers.src || {}, transLayer = layers.trans || {};
-  const shadow = `0 1px ${Math.max(1, Math.round(st.outline * ratio))}px rgba(0,0,0,.95)`;
+  // 描边颜色可调：白字压白背景时改成深色（默认黑），预览与烧录用同一个颜色。
+  const oc = st.outline_color || '#000000';
+  const orad = Math.round((Number(st.outline) || 0) * ratio);
+  const shadow = orad <= 0 ? 'none'
+    : `0 1px ${Math.max(1, orad)}px ${oc}, 0 0 ${Math.max(1, Math.round(orad * 1.6))}px ${oc}`;
 
   for (const [sel, layer, fallback] of [
     ['#subOverlaySrc', srcLayer, base],
@@ -1154,7 +1163,7 @@ function applyOverlayStyle(){
   place(byPos.bottom, 'bottom');
 }
 
-const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline',
+const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline','stOutlineColor',
   'stSrcOn','stSrcColor','stSrcSize','stSrcBold',
   'stTransOn','stTransColor','stTransSize','stTransBold'];
 
@@ -1166,6 +1175,7 @@ function fillStyleForm(){
   $('#stMargin').value = st.margin || 0;
   $('#stOffset').value = st.offset || 0;
   $('#stOutline').value = st.outline != null ? st.outline : 2;
+  $('#stOutlineColor').value = st.outline_color || '#000000';
   const src = st.layers.src, trans = st.layers.trans;
   $('#stSrcOn').checked = src.enabled !== false;
   $('#stSrcColor').value = src.color || '#FFFFFF';
@@ -1188,6 +1198,7 @@ function collectStyle(){
     color: src.color,          // 顶层字段兼容旧版本
     bold: src.bold,
     outline: +$('#stOutline').value || 0,
+    outline_color: $('#stOutlineColor').value,
     shadow: (S.style && S.style.shadow) || 1,
     position: $('#stPos').value,
     offset: +$('#stOffset').value || 0,
@@ -1205,7 +1216,8 @@ function collectStyle(){
 // 主轨拆成原文/译文两条，是为了保留译文小字号、不同颜色这些原有样式。
 function buildRenderTracks(st){
   const out = [];
-  const common = {font:st.font, outline:st.outline, shadow:st.shadow, margin:st.margin};
+  const common = {font:st.font, outline:st.outline, outline_color:st.outline_color,
+                  shadow:st.shadow, margin:st.margin};
   const srcL = st.layers.src, transL = st.layers.trans;
   const split = (c) => splitCueText(c.text);
   const rows = S.cues.map(c => ({

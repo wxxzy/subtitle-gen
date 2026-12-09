@@ -28,10 +28,11 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "font_size": 30,         # 默认 30 号；填 0 = 按分辨率自动推算
     "color": "#FFFFFF",
     "bold": False,
-    "outline": 2,
+    "outline": 2,            # 描边宽度
+    "outline_color": "#000000",  # 描边颜色：白字压白背景时靠它保证可读
     "shadow": 1,
     "position": "bottom",    # top | center | bottom（粗定位）
-    "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
+    "offset": 200,           # 上下微调，正数上移、负数下移（视频像素）
     "margin": 0,             # 0 = 自动（画面高度的 5%）
     "layers": {
         "src": {"enabled": True, "font_size": 0, "color": "#FFFFFF", "bold": False},
@@ -333,11 +334,17 @@ class ReviewApi:
                     data = json.load(f) or {}
                 merged = dict(DEFAULT_STYLE)
                 merged.update(data)
-                # 旧样式文件（还没有 offset 字段）是「0=自动」时代存的，
-                # 迁移到新默认：0 号自动改成 30 号，避免升级后字突然变大。
-                if "offset" not in data and not data.get("font_size"):
-                    merged["font_size"] = DEFAULT_STYLE["font_size"]
-                merged.setdefault("offset", 0)
+                # 旧样式文件升级（用 outline_color 判断新旧）：
+                #   - 补默认黑边
+                #   - 老版本「0 号=自动 / offset 0=不偏移」换成新默认 30 号 / 上移 200
+                if "outline_color" not in data:
+                    merged["outline_color"] = DEFAULT_STYLE["outline_color"]
+                    if not data.get("font_size"):
+                        merged["font_size"] = DEFAULT_STYLE["font_size"]
+                    if not data.get("offset"):
+                        merged["offset"] = DEFAULT_STYLE["offset"]
+                merged.setdefault("offset", DEFAULT_STYLE["offset"])
+                merged.setdefault("outline_color", DEFAULT_STYLE["outline_color"])
                 # 分层字段逐个补齐，旧样式文件也能用
                 layers = dict(DEFAULT_STYLE["layers"])
                 for k, v in (data.get("layers") or {}).items():
@@ -395,7 +402,8 @@ class ReviewApi:
                     st = dict(t.get("style") or {})
                     # 兼容前端把样式字段平铺在轨对象上的写法
                     for k in ("enabled", "position", "color", "font_size", "bold",
-                              "font", "outline", "shadow", "margin", "offset"):
+                              "font", "outline", "outline_color", "shadow",
+                              "margin", "offset"):
                         if k in t and k not in st:
                             st[k] = t[k]
                     st.setdefault("font", cfg.get("font") or "Microsoft YaHei")

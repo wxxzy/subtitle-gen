@@ -81,7 +81,19 @@ def test_ass_tracks():
     fields = [l.split(",") for l in styles]
     chk("底部轨对齐为 2", all(f[18] == "2" for f in fields[:2]), str([f[18] for f in fields]))
     chk("顶部轨对齐为 8", fields[2][18] == "8", fields[2][18])
+    chk("默认描边色为黑", all(f[5] == "&H00000000&" for f in fields),
+        str([f[5] for f in fields]))
     mv = [int(f[21]) for f in fields]  # MarginV
+
+    # 描边颜色：解决问题「白字 + 白背景看不清」
+    red = to_ass_tracks(
+        [{"cues": [{"start": 0, "end": 2, "text": "X"}],
+          "style": {"position": "bottom", "color": "#FFFFFF",
+                    "outline_color": "#FF0000", "font_size": 40}}],
+        width=1920, height=1080)
+    red_fields = next(l for l in red.splitlines()
+                      if l.startswith("Style: TRK")).split(",")
+    chk("描边颜色可设为红色（BGR）", red_fields[5] == "&H000000FF&", red_fields[5])
     chk("底部两轨错开（原文在上、译文在下）", mv[0] > mv[1], str(mv))
     chk("顶部轨独立定位（顶对齐 + 不与原文重叠）",
         fields[2][18] == "8" and mv[2] != mv[0], str(mv))
@@ -154,12 +166,17 @@ def test_review_backend():
     banner("[2] review · 默认样式 / 自动发现多语种 / 标签 / 多轨合成")
     chk("默认字号 30 号", rv.DEFAULT_STYLE.get("font_size") == 30,
         str(rv.DEFAULT_STYLE.get("font_size")))
-    chk("默认垂直微调为 0", rv.DEFAULT_STYLE.get("offset") == 0)
+    chk("默认垂直微调为 200", rv.DEFAULT_STYLE.get("offset") == 200,
+        str(rv.DEFAULT_STYLE.get("offset")))
+    chk("默认描边色为黑", rv.DEFAULT_STYLE.get("outline_color") == "#000000",
+        str(rv.DEFAULT_STYLE.get("outline_color")))
     html = open(os.path.join(APP, "webui", "review.html"), encoding="utf-8").read()
     chk("浮层默认无背景填充", "background:none" in html
         and "rgba(0,0,0,.66)" not in html)
     chk("样式面板有上下微调控件", 'id="stOffset"' in html)
+    chk("样式面板有描边色控件", 'id="stOutlineColor"' in html)
     chk("默认字号控件为 30", 'id="stSize" min="0" max="200" value="30"' in html)
+    chk("默认微调控件为 200", 'id="stOffset" min="-3000" max="3000" step="2" value="200"' in html)
 
     with tempfile.TemporaryDirectory() as d:
         video = os.path.join(d, "clip.mp4")
@@ -288,8 +305,9 @@ MOCK = """
 <script>
 const CUES = __CUES__;
 const STYLE_MOCK = {
-  font:'Microsoft YaHei', font_size:0, color:'#FFFFFF', bold:false,
-  outline:2, shadow:1, position:'bottom', margin:0,
+  font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
+  outline:2, outline_color:'#000000', shadow:1,
+  position:'bottom', offset:200, margin:0,
   layers:{src:{enabled:true,font_size:0,color:'#FFFFFF',bold:false},
           trans:{enabled:true,font_size:0,color:'#FFFFD7',bold:false}},
   track_styles:[{key:'clip.en.srt', enabled:true, position:'top',
@@ -378,13 +396,20 @@ setTimeout(async () => {
     R.changedColor = S.tracks[2].color.toLowerCase();
     R.changedElColor = document.querySelector('#subOverlay .ov-group[data-track="'+S.tracks[2].id+'"] > div').style.color;
 
-    // 上下微调：主轨 +60px（画面缩放 0.5 -> 实际 30px）
+    // 上下微调：默认 200，改成 260（画面缩放 0.5 -> 实际再上移 30px）
+    R.defaultOffset = document.getElementById('stOffset').value;
     const beforeBottom = parseFloat(document.getElementById('ovPrimary').style.bottom) || 0;
     const offEl = document.getElementById('stOffset');
-    offEl.value = '60'; offEl.dispatchEvent(new Event('input', {bubbles:true}));
+    offEl.value = '260'; offEl.dispatchEvent(new Event('input', {bubbles:true}));
     R.offsetCollected = S.style.offset;
     R.offsetDelta = (parseFloat(document.getElementById('ovPrimary').style.bottom) || 0) - beforeBottom;
     R.overlayBg = getComputedStyle(document.querySelector('.ov-group[data-extra] > div')).backgroundColor;
+
+    // 描边颜色：白字压白背景时改深色
+    const ocEl = document.getElementById('stOutlineColor');
+    ocEl.value = '#FF0000'; ocEl.dispatchEvent(new Event('input', {bubbles:true}));
+    R.outlineCollected = S.style.outline_color.toLowerCase();
+    R.outlineShadow = document.getElementById('subOverlaySrc').style.textShadow;
 
     // 追加一条字幕轨
     document.getElementById('btnAddTrack').click();
@@ -465,11 +490,18 @@ def test_frontend():
         str(d.get("changedColor")))
     chk("改颜色后浮层跟着变", "0, 255, 0" in (d.get("changedElColor") or "")
         or (d.get("changedElColor") or "").lower() == "#00ff00", str(d.get("changedElColor")))
-    chk("上下微调值可收集", d.get("offsetCollected") == 60, str(d.get("offsetCollected")))
-    chk("微调让浮层上移（60px -> 30px）", abs((d.get("offsetDelta") or 0) - 30) <= 2,
+    chk("微调默认 200", d.get("defaultOffset") == "200", str(d.get("defaultOffset")))
+    chk("上下微调值可收集", d.get("offsetCollected") == 260, str(d.get("offsetCollected")))
+    chk("微调让浮层再上移 30px", abs((d.get("offsetDelta") or 0) - 30) <= 2,
         str(d.get("offsetDelta")))
     chk("浮层默认无背景填充", "rgba(0, 0, 0, 0)" in (d.get("overlayBg") or ""),
         str(d.get("overlayBg")))
+    chk("描边颜色可收集", (d.get("outlineCollected") or "") == "#ff0000",
+        str(d.get("outlineCollected")))
+    chk("描边颜色应用到浮层",
+        "255, 0, 0" in (d.get("outlineShadow") or "")
+        or "#ff0000" in (d.get("outlineShadow") or "").lower(),
+        str(d.get("outlineShadow")))
 
     chk("追加字幕轨成功", d.get("afterAdd") == 4, str(d.get("afterAdd")))
     chk("样式包含 3 条附加轨配置", d.get("styleSavedTracks") == 3,
