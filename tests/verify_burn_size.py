@@ -66,8 +66,27 @@ def main() -> int:
           f"（源 {w}×{h}）")
     good2 = os.path.isfile(out) and os.path.getsize(out) > 1024
     print(f"  {'PASS' if good2 else 'FAIL'}  输出文件有效")
-    print(f"  编码器：{r.get('encoder')}")
-    return 0 if (good and good2) else 1
+    print(f"  编码器：{r.get('encoder')} / {r.get('codec')}")
+
+    # HEVC 原尺寸：不降采样，交给 hevc_nvenc（上限 8192×8192）
+    out2 = os.path.join(tmp, "out_hevc.mp4")
+    r2 = api.render_video(
+        {"font": "Microsoft YaHei", "font_size": 30, "outline": 2,
+         "outline_color": "#000000", "position": "bottom",
+         "render_max_height": 0, "render_codec": "hevc"},
+        [{"start": 0.2, "end": 2.5, "text": "TEST 字幕"}],
+        out2,
+    )
+    ok2 = bool(r2.get("ok"))
+    if not ok2:
+        print(f"  FAIL  HEVC 合成：{r2.get('error')}")
+        return 1
+    good3 = r2.get("codec") == "hevc" and tuple(r2.get("size") or ()) == (w, h)
+    print(f"  {'PASS' if good3 else 'FAIL'}  HEVC 原尺寸：{r2.get('size')}"
+          f" / {r2.get('encoder')} / {r2.get('codec')}")
+    good4 = os.path.isfile(out2) and os.path.getsize(out2) > 1024
+    print(f"  {'PASS' if good4 else 'FAIL'}  HEVC 输出文件有效")
+    return 0 if (good and good2 and good3 and good4) else 1
 
 
 if __name__ == "__main__":

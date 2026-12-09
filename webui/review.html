@@ -527,6 +527,14 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <span style="font-size:11px;color:var(--ink3)">先缩放再烧字幕，字看着一样大，编码快很多</span>
         </div>
         <div class="sp-row">
+          <label title="H.264 兼容性最好；HEVC 可原尺寸硬编 8K">编码格式</label>
+          <select id="stCodec" title="HEVC 原尺寸保留像素；部分播放器不支持">
+            <option value="h264" selected>H.264（通用）</option>
+            <option value="hevc">HEVC / H.265（可原尺寸）</option>
+          </select>
+          <span style="font-size:11px;color:var(--ink3)">选 HEVC 时建议合成分辨率设「原尺寸」</span>
+        </div>
+        <div class="sp-row">
           <label><input type="checkbox" id="stSrcOn" checked> 原文</label>
           <input type="color" id="stSrcColor" value="#FFFFFF" title="原文颜色">
           <input type="number" id="stSrcSize" min="0" max="200" value="0" title="原文字号，0=跟随主字号">
@@ -642,7 +650,7 @@ const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
   outline:2, outline_color:'#000000', shadow:1,
   position:'bottom', offset:0, margin:0,
-  render_max_height:1920,
+  render_max_height:1920, render_codec:'h264',
   layers:{
     src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
     trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
@@ -1183,7 +1191,7 @@ function applyOverlayStyle(){
   place(byPos.bottom, 'bottom');
 }
 
-const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline','stOutlineColor','stRenderHeight',
+const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline','stOutlineColor','stRenderHeight','stCodec',
   'stSrcOn','stSrcColor','stSrcSize','stSrcBold',
   'stTransOn','stTransColor','stTransSize','stTransBold'];
 
@@ -1197,6 +1205,7 @@ function fillStyleForm(){
   $('#stOutline').value = st.outline != null ? st.outline : 2;
   $('#stOutlineColor').value = st.outline_color || '#000000';
   $('#stRenderHeight').value = st.render_max_height != null ? String(st.render_max_height) : '1920';
+  $('#stCodec').value = st.render_codec || 'h264';
   const src = st.layers.src, trans = st.layers.trans;
   $('#stSrcOn').checked = src.enabled !== false;
   $('#stSrcColor').value = src.color || '#FFFFFF';
@@ -1221,6 +1230,7 @@ function collectStyle(){
     outline: +$('#stOutline').value || 0,
     outline_color: $('#stOutlineColor').value,
     render_max_height: +$('#stRenderHeight').value || 0,
+    render_codec: $('#stCodec').value,
     shadow: (S.style && S.style.shadow) || 1,
     position: $('#stPos').value,
     offset: +$('#stOffset').value || 0,
@@ -1354,8 +1364,9 @@ function bindStyleUI(){
       const r = await window.pywebview.api.render_video(S.style, S.cues, '', tracks);
       if (r && r.ok){
         const enc = r.encoder === 'nvenc' ? ' · GPU 加速' : '';
+        const fmt = r.codec === 'hevc' ? 'HEVC' : 'H.264';
         const sz = (r.size && r.size[0] > 0) ? ` · ${r.size[0]}×${r.size[1]}` : '';
-        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨' + enc + sz
+        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨 · ' + fmt + enc + sz
                          + '：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
         toast('合成完成' + enc, 'ok');

@@ -92,15 +92,17 @@ def _which(name: str) -> Optional[str]:
 _NVENC_CACHE: dict = {}
 
 
-def _nvenc_available(ffmpeg: str) -> bool:
-    """机器上有没有可用的 NVENC（NVIDIA 硬件编码）。
+def _nvenc_available(ffmpeg: str, codec: str = "h264_nvenc") -> bool:
+    """机器上有没有可用的指定 NVENC 编码器（h264_nvenc / hevc_nvenc）。
 
-    烧录字幕优先用它的原因：x264 CPU 编码会按逻辑核数开帧线程，
-    1080p60s 实测峰值内存 ~1GB，4K/长片成倍增长，容易把系统内存瞬间顶满；
-    NVENC 实测 455MB 且快 3 倍。没有 N 卡或驱动不支持时返回 False，
-    调用方自动回退 x264。
+    必须按编码器分别探测：本机 GTX 1080 Ti 的 H.264 NVENC 上限是
+    4096×4096（4320×7680 报 No capable devices found），但 HEVC NVENC
+    能编到 8192×8192。只探测一种会把另一种的能力误判掉。
+
+    烧录字幕优先用 NVENC 的原因：x264/libx265 CPU 编码按逻辑核数开帧线程，
+    高分/长片成倍增长，容易把系统内存瞬间顶满；NVENC 实测更快且省内存。
     """
-    key = ffmpeg
+    key = (ffmpeg, codec)
     if key in _NVENC_CACHE:
         return _NVENC_CACHE[key]
     ok = False
@@ -112,7 +114,7 @@ def _nvenc_available(ffmpeg: str) -> bool:
                 [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                  "-f", "lavfi", "-i", "nullsrc=s=256x256:r=30",
                  "-frames:v", "3", "-pix_fmt", "yuv420p",
-                 "-c:v", "h264_nvenc", "-preset", "p4", probe_out],
+                 "-c:v", codec, "-preset", "p4", probe_out],
                 capture_output=True, timeout=60,
             )
             ok = r.returncode == 0 and os.path.getsize(probe_out) > 0
@@ -137,8 +139,10 @@ class FFmpeg:
                 "  winget install Gyan.FFmpeg\n"
                 "  或到 https://www.gyan.dev/ffmpeg/builds/ 下载后把 bin 目录加入 PATH"
             )
-        # 最近一次 burn 实际使用的编码器（"nvenc" / "x264"），界面可展示
+        # 最近一次 burn 实际使用的编码器（"nvenc" / "x264" / "x265"），界面可展示
         self.last_encoder = ""
+        # 最近一次 burn 的编码格式（"h264" / "hevc"）
+        self.last_codec = "h264"
         # 最近一次 burn 的输出尺寸（烧录前可能等比降分辨率）
         self.out_size = (0, 0)
 
@@ -249,7 +253,8 @@ class FFmpeg:
 
     def burn(self, video: str, subtitle: str, out: str, *,
              font: str | None = None, force_style: str = "",
-             encoder: str = "auto", max_height: int = 0) -> str:
+             encoder: str = "auto", max_height: int = 0,
+             codec: str = "h264") -> str:
         """把字幕烧进画面（硬字幕）。
 
         max_height: 烧录前把画面等比缩到不超过该高度（0=原尺寸）。
@@ -262,10 +267,15 @@ class FFmpeg:
         这样预览里调的字体/颜色/位置就是最终视频里的效果。
         普通 SRT 没有样式信息，仍走原来的 FontName + FontSize 兜底。
 
+        codec: "h264"（默认）或 "hevc"。
+            H.264 NVENC 单维上限 4096，4320×7680 必须配合 max_height 降采样；
+            HEVC NVENC 上限 8192，可原尺寸硬编，但播放器兼容性略差。
+            CPU 回退分别是 libx264 / libx265。
+
         encoder:
-          "auto"  优先 NVENC（GPU 编码，快且省内存），失败自动回退 x264
+          "auto"  优先 NVENC（GPU 编码，快且省内存），失败自动回退 CPU
           "nvenc" 强制 NVENC，失败报错
-          "x264"  强制 CPU x264
+          "x264"  强制 CPU 编码（保留旧参数名，hevc 时实际用 libx265）
 
         为什么默认 auto：x264 按逻辑核数开帧线程 + medium 的 lookahead，
         1080p60s 实测峰值内存 ~1GB，高分/长片成倍增长——在开着浏览器和 IDE
@@ -297,29 +307,41 @@ class FFmpeg:
         base = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                 "-i", video, "-vf", vf, "-c:a", "copy"]
 
+        codec = (codec or "h264").lower()
+        if codec not in ("h264", "hevc"):
+            raise ValueError(f"不支持的编码格式：{codec}（可选 h264 / hevc）")
+        nv_name = "h264_nvenc" if codec == "h264" else "hevc_nvenc"
+        cpu_name = "libx264" if codec == "h264" else "libx265"
+        cpu_tag = "x264" if codec == "h264" else "x265"
+
+        # (编码参数, 界面展示用的标签)
         attempts: list = []
-        if encoder in ("auto", "nvenc") and _nvenc_available(self.ffmpeg):
-            # CQ23 约对应 x264 CRF20 的体积/观感（NVENC 同码率略逊，
+        if encoder in ("auto", "nvenc") and _nvenc_available(self.ffmpeg, nv_name):
+            # CQ23 约对应 CRF20 的体积/观感（NVENC 同码率略逊，
             # 但烧字幕场景肉眼无差）
-            attempts.append(["-c:v", "h264_nvenc", "-preset", "p4",
-                             "-rc", "vbr", "-cq", "23", "-b:v", "0"])
+            attempts.append((
+                ["-c:v", nv_name, "-preset", "p4",
+                 "-rc", "vbr", "-cq", "23", "-b:v", "0"], "nvenc"))
         if encoder in ("auto", "x264"):
             threads = max(2, min(8, os.cpu_count() or 8))
-            attempts.append(["-threads", str(threads),
-                             "-c:v", "libx264", "-preset", "medium", "-crf", "20"])
+            attempts.append((
+                ["-threads", str(threads), "-c:v", cpu_name,
+                 "-preset", "medium", "-crf", "20"], cpu_tag))
         if not attempts:
             raise RuntimeError("烧录失败：NVENC 不可用且未配置 CPU 回退")
 
         last_err = ""
-        for enc_args in attempts:
+        for enc_args, tag in attempts:
             cmd = base + enc_args + [out]
             r = subprocess.run(cmd, capture_output=True, text=True,
                                encoding="utf-8", errors="replace")
             if r.returncode == 0:
-                self.last_encoder = "nvenc" if enc_args[1] == "h264_nvenc" else "x264"
+                self.last_encoder = tag
+                self.last_codec = codec
                 return out
             last_err = (r.stderr or "")[-600:]
-            # auto 模式下 NVENC 失败（10bit 输入、驱动问题等）就试下一组
+            # auto 模式下 NVENC 失败（分辨率超限、10bit 输入、驱动问题等）
+            # 就试下一组 CPU 编码
 
         raise RuntimeError(f"烧录字幕失败：{last_err}")
 
