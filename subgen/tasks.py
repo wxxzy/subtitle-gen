@@ -263,6 +263,7 @@ def run_one(
     transcriber: Optional[Transcriber] = None,
     translator: Optional[object] = None,
     model_path: Optional[str] = None,
+    quiet: bool = False,
 ) -> FileResult:
     """处理单个文件。CLI 和 GUI 都走这里。"""
     rep = reporter or NullReporter()
@@ -481,31 +482,48 @@ def run_one(
         if translator is not None and opts.translate:
             rep.check_cancel()
             tgt = norm_lang(opts.translate) or "en"
-            src_lang = norm_lang(opts.src_lang or t_res.language) or "zh"
+            # 源语言必须以「实际识别结果」为准。
+            # 语言选「自动」时 opts.src_lang 是空的 —— 早期这里兜底成 zh，
+            # 于是「译成中文」被误判成「源语言也是中文」，整片直接失败。
+            real_src = norm_lang(opts.src_lang or t_res.language)
+            src_lang = real_src or "zh"      # 仅用于文件名后缀，不参与判断
             src_lang_code = src_lang
-            rep.stage("translate", f"翻译 {lang_label(src_lang)} → {lang_label(tgt)}…")
 
-            try:
-                tr_res = translate_cues(
-                    cues, translator, target_lang=tgt,
-                    max_line_width=line_w, max_lines=opts.max_lines,
-                )
-            except Cancelled:
-                raise
-            except Exception as e:
-                res.error = f"翻译失败：{type(e).__name__}: {e}"
-                # 翻译失败仍产出源语言字幕，不要整个任务白跑
-                variants = [("", cues, "")]
+            if real_src and real_src == tgt:
+                # 素材语言 == 目标语言：没什么可翻的，跳过并说明，别让任务失败
+                rep.log(f"识别语言是{lang_label(real_src)}，与目标语言相同，跳过翻译")
+                rep.stage("export", "无需翻译，直接导出…")
             else:
-                variants = []
-                if not opts.bilingual_only:
-                    if not opts.only_translated:
-                        variants.append((f".{src_lang}", tr_res["src"], src_lang))
-                    variants.append((f".{tgt}", tr_res["trans"], tgt))
-                if opts.bilingual or opts.bilingual_only:
-                    variants.append((f".{src_lang}-{tgt}.bilingual", tr_res["bilingual"], ""))
-                if not variants:
+                # prompt 里要用真实源语言（translator 是在识别之前初始化的，
+                # 那时还不知道素材是什么语言）
+                if real_src:
+                    try:
+                        translator.opts.src = real_src
+                    except Exception:
+                        pass
+                rep.stage("translate", f"翻译 {lang_label(src_lang)} → {lang_label(tgt)}…")
+
+                try:
+                    tr_res = translate_cues(
+                        cues, translator, target_lang=tgt,
+                        max_line_width=line_w, max_lines=opts.max_lines,
+                    )
+                except Cancelled:
+                    raise
+                except Exception as e:
+                    res.error = f"翻译失败：{type(e).__name__}: {e}"
+                    # 翻译失败仍产出源语言字幕，不要整个任务白跑
                     variants = [("", cues, "")]
+                else:
+                    variants = []
+                    if not opts.bilingual_only:
+                        if not opts.only_translated:
+                            variants.append((f".{src_lang}", tr_res["src"], src_lang))
+                        variants.append((f".{tgt}", tr_res["trans"], tgt))
+                    if opts.bilingual or opts.bilingual_only:
+                        variants.append((f".{src_lang}-{tgt}.bilingual", tr_res["bilingual"], ""))
+                    if not variants:
+                        variants = [("", cues, "")]
 
         # 5) 导出
         rep.stage("export", "导出字幕文件…")

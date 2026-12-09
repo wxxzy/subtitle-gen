@@ -663,6 +663,11 @@ def process_one(
             tgt = norm_lang(args.translate) or "en"
             src_lang = norm_lang(args.src_lang or res.language) or "zh"
             src_lang_code = src_lang
+            # 把真实源语言写回：translator 是在识别之前建的，那时还不知道素材语言
+            try:
+                translator.opts.src = src_lang
+            except Exception:
+                pass
             log(f"[翻译] {lang_label(src_lang)} → {lang_label(tgt)}")
 
             try:
@@ -911,8 +916,10 @@ def main(argv: Optional[List[str]] = None) -> int:
     translator = None
     if args.translate:
         tgt = norm_lang(args.translate) or "en"
-        src_lang = norm_lang(args.src_lang or args.language or "zh") or "zh"
-        if tgt == src_lang and not args.bilingual:
+        # 语言选「自动」时不能兜底成 zh：否则「译成中文」会被判成同源而直接跳过。
+        # 真实源语言等识别完再写回 translator.opts.src（见下方翻译段）。
+        src_opt = norm_lang(args.src_lang or args.language or "")
+        if src_opt and tgt == src_opt and not args.bilingual:
             print(f"[翻译] 目标语言与源语言相同（{lang_label(tgt)}），跳过翻译", file=sys.stderr)
         else:
             gloss = ""
@@ -927,7 +934,7 @@ def main(argv: Optional[List[str]] = None) -> int:
                 else:
                     gloss = gf  # 直接当字符串用
             topts = TranslateOptions(
-                src=src_lang,
+                src=src_opt,
                 dst=tgt,
                 backend=args.mt_backend,
                 model_dir=args.mt_model_dir,

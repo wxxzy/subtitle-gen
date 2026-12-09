@@ -321,6 +321,30 @@ def test_translation() -> None:
     check("返回三个变体", set(out) >= {"src", "trans", "bilingual"})
     check("源语言变体等于原文", out["src"] == list(cues))
 
+    # 语言选「自动」+ 译成中文：源语言此时未知（要等识别），
+    # 不能被兜底成 zh 而判成"同源"直接失败 —— 这是线上踩到的真实 bug。
+    from subgen.translator import TranslateOptions, make_translator
+    try:
+        make_translator(TranslateOptions(
+            src="", dst="zh", backend="llm",
+            api_key="sk-test", api_base="http://127.0.0.1:9/v1", llm_model="m"),
+            verbose=False)
+        auto_ok = True
+    except Exception:
+        auto_ok = False
+    check("自动语言 + 译中文不被误判同源", auto_ok)
+
+    # 显式把源语言和目标语言写成同一个，仍要报错（防用户误操作）
+    try:
+        make_translator(TranslateOptions(
+            src="zh", dst="zh", backend="llm",
+            api_key="sk-test", api_base="http://127.0.0.1:9/v1"), verbose=False)
+        explicit_raised = False
+    except ValueError:
+        explicit_raised = True
+    check("显式源=目标仍报错", explicit_raised)
+
+
     both = out["bilingual"]
     check("双语：条数不变", len(both) == len(cues))
     check("双语：时间轴原样保留",

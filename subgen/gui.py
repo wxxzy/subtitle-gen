@@ -599,7 +599,10 @@ class GuiApi:
             if opts.translate:
                 try:
                     to = TranslateOptions(
-                        src=norm_lang(opts.src_lang or opts.language or "zh") or "zh",
+                        # 不兜底成 "zh"：语言选「自动」时这里必须留空，
+                        # 真实源语言等识别完再写回（否则「译成中文」会被误判成同源）。
+                        # 空 src 时 make_translator 的同源校验会自动跳过。
+                        src=norm_lang(opts.src_lang or opts.language or ""),
                         dst=norm_lang(opts.translate) or "en",
                         backend=opts.mt_backend,
                         model_dir=opts.mt_model_dir,
