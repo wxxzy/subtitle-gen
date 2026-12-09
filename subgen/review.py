@@ -34,6 +34,9 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "position": "bottom",    # top | center | bottom（粗定位）
     "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
     "margin": 0,             # 0 = 自动（画面高度的 5%）
+    # 烧录前把画面等比缩到不超过该高度；0=原尺寸。
+    # 4320×7680 等高分辨率超出 Pascal NVENC 能力，缩到 1920 才能走 GPU 编码。
+    "render_max_height": 1920,
     "layers": {
         "src": {"enabled": True, "font_size": 0, "color": "#FFFFFF", "bold": False},
         "trans": {"enabled": True, "font_size": 0, "color": "#FFFFD7", "bold": False},
@@ -343,6 +346,7 @@ class ReviewApi:
                         merged["font_size"] = DEFAULT_STYLE["font_size"]
                 merged.setdefault("offset", DEFAULT_STYLE["offset"])
                 merged.setdefault("outline_color", DEFAULT_STYLE["outline_color"])
+                merged.setdefault("render_max_height", DEFAULT_STYLE["render_max_height"])
                 # 分层字段逐个补齐，旧样式文件也能用
                 layers = dict(DEFAULT_STYLE["layers"])
                 for k, v in (data.get("layers") or {}).items():
@@ -369,7 +373,8 @@ class ReviewApi:
 
     def render_video(self, style: Dict[str, Any], cues: List[Dict[str, Any]],
                      out_path: str = "",
-                     tracks: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
+                     tracks: Optional[List[Dict[str, Any]]] = None,
+                     max_height: Optional[int] = None) -> Dict[str, Any]:
         """按当前样式和（可能已编辑的）字幕合成硬字幕视频。
 
         走 ASS 而不是 SRT + force_style：ASS 自带样式表，libass 直接读它，
@@ -447,7 +452,10 @@ class ReviewApi:
                 f.write(content)
 
             out = out_path or (os.path.splitext(video)[0] + ".styled.mp4")
-            ff.burn(video, ass_path, out)
+            # 分辨率上限：样式里存的是界面设置，显式参数优先（便于命令行/测试覆盖）。
+            if max_height is None:
+                max_height = int(cfg.get("render_max_height") or 0)
+            ff.burn(video, ass_path, out, max_height=int(max_height or 0))
             return {
                 "ok": True,
                 "path": os.path.abspath(out),
@@ -455,6 +463,7 @@ class ReviewApi:
                 "tracks": n_tracks,
                 # 告诉界面实际用的编码器（NVENC=GPU，x264=CPU）
                 "encoder": getattr(ff, "last_encoder", ""),
+                "size": getattr(ff, "out_size", (0, 0)),
             }
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}

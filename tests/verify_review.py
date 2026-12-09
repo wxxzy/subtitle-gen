@@ -40,8 +40,7 @@ def main() -> int:
     print("字幕校对工作台 · 端到端验证")
     print("=" * 62)
 
-    vids = [require_media("测试视频")]
-    video = vids[3]     # 取一个短的
+    video = require_media("测试视频")   # 环境变量或 samples 里的第一个文件
     print(f"\n测试视频: {os.path.basename(video)}")
 
     # ---------- 1) 准备会话 ----------

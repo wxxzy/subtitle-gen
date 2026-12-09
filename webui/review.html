@@ -517,6 +517,16 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <input type="color" id="stOutlineColor" value="#000000" title="描边颜色">
         </div>
         <div class="sp-row">
+          <label title="烧录前等比缩小画面；字幕视觉大小不变">合成分辨率</label>
+          <select id="stRenderHeight" title="4320×7680 等超高分辨率超出 NVENC 能力，缩到 1920 才能走 GPU">
+            <option value="0">原尺寸（最慢）</option>
+            <option value="1280">高 ≤1280</option>
+            <option value="1920" selected>高 ≤1920（推荐）</option>
+            <option value="2560">高 ≤2560</option>
+          </select>
+          <span style="font-size:11px;color:var(--ink3)">先缩放再烧字幕，字看着一样大，编码快很多</span>
+        </div>
+        <div class="sp-row">
           <label><input type="checkbox" id="stSrcOn" checked> 原文</label>
           <input type="color" id="stSrcColor" value="#FFFFFF" title="原文颜色">
           <input type="number" id="stSrcSize" min="0" max="200" value="0" title="原文字号，0=跟随主字号">
@@ -632,6 +642,7 @@ const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
   outline:2, outline_color:'#000000', shadow:1,
   position:'bottom', offset:0, margin:0,
+  render_max_height:1920,
   layers:{
     src:{enabled:true, font_size:0, color:'#FFFFFF', bold:false},
     trans:{enabled:true, font_size:0, color:'#FFFFD7', bold:false},
@@ -1172,7 +1183,7 @@ function applyOverlayStyle(){
   place(byPos.bottom, 'bottom');
 }
 
-const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline','stOutlineColor',
+const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline','stOutlineColor','stRenderHeight',
   'stSrcOn','stSrcColor','stSrcSize','stSrcBold',
   'stTransOn','stTransColor','stTransSize','stTransBold'];
 
@@ -1185,6 +1196,7 @@ function fillStyleForm(){
   $('#stOffset').value = st.offset || 0;
   $('#stOutline').value = st.outline != null ? st.outline : 2;
   $('#stOutlineColor').value = st.outline_color || '#000000';
+  $('#stRenderHeight').value = st.render_max_height != null ? String(st.render_max_height) : '1920';
   const src = st.layers.src, trans = st.layers.trans;
   $('#stSrcOn').checked = src.enabled !== false;
   $('#stSrcColor').value = src.color || '#FFFFFF';
@@ -1208,6 +1220,7 @@ function collectStyle(){
     bold: src.bold,
     outline: +$('#stOutline').value || 0,
     outline_color: $('#stOutlineColor').value,
+    render_max_height: +$('#stRenderHeight').value || 0,
     shadow: (S.style && S.style.shadow) || 1,
     position: $('#stPos').value,
     offset: +$('#stOffset').value || 0,
@@ -1341,7 +1354,8 @@ function bindStyleUI(){
       const r = await window.pywebview.api.render_video(S.style, S.cues, '', tracks);
       if (r && r.ok){
         const enc = r.encoder === 'nvenc' ? ' · GPU 加速' : '';
-        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨' + enc
+        const sz = (r.size && r.size[0] > 0) ? ` · ${r.size[0]}×${r.size[1]}` : '';
+        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨' + enc + sz
                          + '：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
         toast('合成完成' + enc, 'ok');

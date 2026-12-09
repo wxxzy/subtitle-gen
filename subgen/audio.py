@@ -139,6 +139,8 @@ class FFmpeg:
             )
         # 最近一次 burn 实际使用的编码器（"nvenc" / "x264"），界面可展示
         self.last_encoder = ""
+        # 最近一次 burn 的输出尺寸（烧录前可能等比降分辨率）
+        self.out_size = (0, 0)
 
     # ------------------------------------------------------------ probe
 
@@ -247,8 +249,14 @@ class FFmpeg:
 
     def burn(self, video: str, subtitle: str, out: str, *,
              font: str | None = None, force_style: str = "",
-             encoder: str = "auto") -> str:
+             encoder: str = "auto", max_height: int = 0) -> str:
         """把字幕烧进画面（硬字幕）。
+
+        max_height: 烧录前把画面等比缩到不超过该高度（0=原尺寸）。
+            4320×7680 这类超高分辨率会超出 Pascal NVENC 的编码能力，
+            NVENC 直接报 "No capable devices found"，只能回退 x264 全片软编，
+            46 秒视频实测要 12 分钟。先缩到 1080×1920 再烧，NVENC 可用，
+            且 ASS 按 PlayRes 等比缩放，字幕的视觉大小不变。
 
         ASS/SSA 自带样式表，直接用它的样式烧录（不做 force_style 覆盖），
         这样预览里调的字体/颜色/位置就是最终视频里的效果。
@@ -272,6 +280,19 @@ class FFmpeg:
         else:
             style = f"FontName={font}," if font else ""
             vf = f"subtitles='{p}':force_style='{style}FontSize=20'"
+
+        # 超高分辨率先降采样，再烧字幕：
+        # 顺序必须是 scale -> subtitles。libass 读 ASS 的 PlayRes（原始分辨率），
+        # 会把字号/边距按 PlayRes->实际帧大小等比缩放，所以视觉大小不变；
+        # 若反过来 subtitles -> scale，先按原始分辨率渲染再缩，文字会被压小。
+        w, h = self.video_size(video)
+        if max_height and max_height > 0 and h > max_height:
+            th = max(2, int(max_height) // 2 * 2)
+            tw = max(2, int(round(w * th / float(h))) // 2 * 2)
+            vf = f"scale={tw}:{th},{vf}"
+            self.out_size = (tw, th)
+        else:
+            self.out_size = (w, h)
 
         base = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                 "-i", video, "-vf", vf, "-c:a", "copy"]
