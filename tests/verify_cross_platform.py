@@ -123,6 +123,26 @@ def main() -> int:
         chk("强制 .sh 用 LF", "*.sh" in txt and "eol=lf" in txt)
         chk("强制 .command 用 LF", "*.command" in txt)
 
+    # ---------- ⑤b Windows 批处理必须是 CRLF ----------
+    # 踩过的坑：用编辑器/工具把 .bat 写成 LF 后，cmd 里的 goto / label 会失效，
+    # 表现为"双击启动一闪而过或卡住"，而且没有任何报错 —— 极难排查。
+    print("\n[5b] Windows 批处理换行符")
+    bat_files = [f for f in os.listdir(APP) if f.endswith(".bat")]
+    chk("找到 .bat", bool(bat_files), f"{len(bat_files)} 个")
+    bad_bat = []
+    for f in bat_files:
+        raw = open(os.path.join(APP, f), "rb").read()
+        # 必须全 CRLF：换行总数应等于 CRLF 数量
+        if not raw or raw.count(b"\n") != raw.count(b"\r\n"):
+            bad_bat.append(f)
+    chk("全部是 CRLF 换行", not bad_bat, f"LF: {bad_bat}" if bad_bat else "")
+    for f in bat_files:
+        print(f"       {f}")
+
+    if os.path.isfile(ga):
+        txt2 = open(ga, encoding="utf-8").read()
+        chk("强制 .bat 用 CRLF", "*.bat" in txt2 and "eol=crlf" in txt2)
+
     # ---------- ⑥ 没有硬编码 Windows 路径 ----------
     print("\n[6] 无硬编码平台路径")
     import glob
