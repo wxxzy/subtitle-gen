@@ -43,6 +43,9 @@ MAIN_UI_KEYS = {
     "sSimplify":    "繁转简开关",
     "sFixups":      "纠错表",
     "btnReview":    "校对字幕按钮",
+    "sBeam":        "搜索宽度（速度档位）",
+    "barPct":       "生成进度百分比",
+    "bStage":       "当前阶段标签",
 }
 
 PROBE = '''

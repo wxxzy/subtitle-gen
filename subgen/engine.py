@@ -24,7 +24,7 @@ class TranscribeOptions:
     compute_type: str = "auto"      # auto | float16 | float32 | int8 | int8_float16
     language: Optional[str] = None  # None = 自动检测；"zh" / "en" ...
     task: str = "transcribe"        # transcribe | translate（translate 会翻成英文）
-    beam_size: int = 5
+    beam_size: int = 2
     vad: bool = True
     vad_threshold: float = 0.5
     vad_min_silence_ms: int = 500

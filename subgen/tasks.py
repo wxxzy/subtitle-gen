@@ -157,7 +157,7 @@ class RunOptions:
     compute_type: str = "auto"
     language: Optional[str] = None
     task: str = "transcribe"
-    beam_size: int = 5
+    beam_size: int = 2
     prompt: Optional[str] = None
     vad: bool = True
     denoise: bool = False

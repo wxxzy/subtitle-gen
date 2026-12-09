@@ -271,29 +271,36 @@ input[type=number]{width:76px}
   box-shadow:0 -2px 14px rgba(20,30,60,.07);
   padding:11px 16px 13px;flex-shrink:0;
 }
-.bar{height:5px;background:#e8edf4;border-radius:3px;overflow:hidden;margin-bottom:10px}
+.bar-wrap{position:relative;margin-bottom:11px}
+.bar{height:9px;background:#e8edf4;border-radius:5px;overflow:hidden}
 .bar i{
-  display:block;height:100%;width:0;border-radius:3px;
+  display:block;height:100%;width:0;border-radius:5px;
   background:linear-gradient(90deg,#5b85f8,#3b6ef5);
-  transition:width .35s cubic-bezier(.4,0,.2,1);
+  transition:width .3s cubic-bezier(.4,0,.2,1);
 }
 .bar.idle i{background:#dfe5ee}
 .bar.done i{background:linear-gradient(90deg,#22c06a,#12a150)}
 .bar.err i{background:linear-gradient(90deg,#f2696d,#e0393e)}
 /* "在处理但无细粒度进度"状态：条纹流动动画，一眼看出程序没卡死 */
 .bar.busy i{
-  width:100% !important;
   background:repeating-linear-gradient(
     -45deg,
     #93b4fa 0px, #93b4fa 12px,
     #5b85f8 12px, #5b85f8 24px
-  );
-  background-size:34px 100%;
+  ) !important;
+  background-size:34px 100% !important;
   animation:barflow .8s linear infinite;
 }
 @keyframes barflow{from{background-position:0 0}to{background-position:34px 0}}
-.bar.busy::after{
-  content:'';position:absolute;
+.bar-pct{
+  position:absolute;right:2px;top:-19px;
+  font-family:var(--mono);font-size:11.5px;font-weight:600;color:var(--brand-d);
+}
+.bar-pct.done{color:var(--ok)}
+.bar-pct.err{color:var(--err)}
+.b-stage{
+  font-family:var(--mono);font-size:11px;color:var(--ink3);
+  background:var(--brand-soft);border-radius:5px;padding:1px 7px;
 }
 .b-line{display:flex;align-items:center;gap:12px}
 .b-stat{font-size:12.5px;color:var(--ink2);display:flex;align-items:center;gap:8px;min-width:0}
@@ -672,6 +679,22 @@ input[type=number]{width:76px}
           <div class="grp">
             <div class="grp-t">高级</div>
             <div class="row">
+              <div class="row-l">搜索宽度</div>
+              <div class="row-c"><select id="sBeam" title="束搜索宽度：1 最快，5 最准">
+                <option value="1">1 · 极速（质量略降）</option>
+                <option value="2" selected>2 · 推荐（快一倍，质量几乎不变）</option>
+                <option value="5">5 · 最准（慢，疑难音频用）</option>
+              </select></div>
+            </div>
+            <div class="row" style="padding-top:0">
+              <div class="row-l"></div>
+              <div class="row-c">
+                <span style="font-size:11px;color:var(--ink3);line-height:1.5">
+                  想再快一点：模型选 small、搜索宽度选 1、精度选 int8、关掉语义断句。
+                </span>
+              </div>
+            </div>
+            <div class="row">
               <div class="row-l">模型精度</div>
               <div class="row-c"><select id="sCompute">
                 <option value="auto" selected>自动（按显卡架构）</option>
@@ -714,9 +737,13 @@ input[type=number]{width:76px}
 
   <!-- 底栏 -->
   <div class="bottom">
-    <div class="bar idle" id="bar"><i id="barI"></i></div>
+    <div class="bar-wrap">
+      <span class="bar-pct" id="barPct">0%</span>
+      <div class="bar idle" id="bar"><i id="barI"></i></div>
+    </div>
     <div class="b-line">
       <div class="b-stat">
+        <span class="b-stage" id="bStage">就绪</span>
         <span id="stText">准备就绪</span>
         <span class="b-time" id="stTime"></span>
       </div>
@@ -1139,7 +1166,7 @@ async function pickDir() {
 // ---------- 设置读写 ----------
 const SET_KEYS = ['sModel','sLang','sDenoise','sTr','sTgt','sBi','sApiKey','sGloss','sOut',
                   'sProvider','sApiBase','sLlmModel',
-                  'sBurn','sMux','sChars','sDur','sCompute','sDevice','sPrompt',
+                  'sBurn','sMux','sChars','sDur','sCompute','sDevice','sBeam','sPrompt',
                   'sSimplify','sFixups','sSemantic',
                   'sDesub','sDesubRegion','sDesubMethod','sDesubOnly'];
 
@@ -1172,6 +1199,7 @@ function collectSettings() {
     max_duration: +$('#sDur').value || 7,
     compute_type: $('#sCompute').value,
     device: $('#sDevice').value,
+    beam_size: +$('#sBeam').value || 2,
     prompt: $('#sPrompt').value.trim(),
     backend: ($$('#segBackend button.on')[0] || {dataset:{v:'auto'}}).dataset.v,
     formats: $$('#chipsFmt .chip.on').map(c => c.dataset.v),
@@ -1213,7 +1241,8 @@ function applySettings(s) {
   syncProviderFields(false);   // false = 只刷新提示/按钮，不覆盖已保存的值
   chk('sBurn', s.burn); chk('sMux', s.mux);
   set('sChars', s.max_chars); set('sDur', s.max_duration);
-  set('sCompute', s.compute_type); set('sDevice', s.device); set('sPrompt', s.prompt);
+  set('sCompute', s.compute_type); set('sDevice', s.device); set('sBeam', s.beam_size || 2);
+  set('sPrompt', s.prompt);
   // 识别纠错：simplify 默认开启，旧配置里没有该字段时不覆盖默认值
   if (s.simplify !== undefined) chk('sSimplify', s.simplify);
   if (s.semantic_breaks !== undefined) chk('sSemantic', s.semantic_breaks);
@@ -1484,7 +1513,7 @@ function initSettings() {
     applySettings({
       model:'turbo', language:'zh', denoise:false, translate:'en', bilingual:false,
       api_key:'', glossary:'', output:'', burn:false, mux:false,
-      max_chars:21, max_duration:7, compute_type:'auto', device:'auto', prompt:'',
+      max_chars:21, max_duration:7, compute_type:'auto', device:'auto', beam_size:2, prompt:'',
       backend:'auto', formats:['srt'],
     });
     saveSettings();
@@ -1524,6 +1553,9 @@ async function run(onlyPaths) {
   $('#btnPreview').style.display = 'none';
   $('#bar').className = 'bar';
   $('#barI').style.width = '0%';
+  $('#barPct').textContent = '0%';
+  $('#barPct').className = 'bar-pct';
+  $('#bStage').textContent = '准备中';
   $('#stText').textContent = '准备中…';
   $('#stTime').textContent = '';
 
@@ -1571,6 +1603,9 @@ function resetRunUI() {
   $('#stTime').textContent = '';
   $('#bar').className = 'bar idle';
   $('#barI').style.width = '0%';
+  $('#barPct').textContent = '0%';
+  $('#barPct').className = 'bar-pct';
+  $('#bStage').textContent = '就绪';
   renderQueue();
 }
 
@@ -1716,16 +1751,42 @@ window.onProgress = function (p) {
   }
   $('#stTime').textContent = timeTxt;
 
-  // 整体进度 = (已完成文件 + 当前文件进度) / 总数
-  const fileRatio = p.total > 0 ? Math.min(1, p.current / p.total) : 0;
-  const overall = cnt > 0 ? ((idx - 1) + fileRatio) / cnt : fileRatio;
-  // 进度条只在真有进度时才推进；无细粒度进度的阶段用条纹动画表示"在跑"
-  if (fileRatio > 0 || p.stage === 'export') {
-    $('#barI').style.width = Math.round(overall * 100) + '%';
-    $('#bar').classList.remove('busy');
-  } else {
-    $('#bar').classList.add('busy');
+  // 阶段加权进度：让进度条在整条流水线上持续前进。
+  // 以前只有语音识别阶段有细粒度进度，加载模型/翻译/导出时长条不动或条纹乱跑，
+  // 用户以为卡死。现在每个阶段有固定权重，无细粒度进度的阶段按预计耗时缓慢推进。
+  const STAGES = [
+    ['desub', 0.05, 20], ['audio', 0.03, 6], ['load', 0.07, 30],
+    ['asr', 0.55, 1], ['translate', 0.15, 60], ['export', 0.05, 5],
+    ['burn', 0.07, 90], ['mux', 0.03, 10], ['done', 1, 1],
+  ];
+  const STAGE_LABELS = {
+    desub:'去字幕', audio:'音轨', load:'加载模型', asr:'识别',
+    translate:'翻译', export:'导出', burn:'烧录', mux:'封装',
+  };
+  let base = 0, weight = 0, est = 1, stageNo = 0, found = false;
+  for (let i = 0; i < STAGES.length; i++) {
+    if (p.stage === STAGES[i][0]) {
+      weight = STAGES[i][1]; est = STAGES[i][2]; stageNo = i + 1; found = true; break;
+    }
+    base += STAGES[i][1];
   }
+  if (!found || p.stage === 'error') { base = 0; weight = 0; stageNo = 0; }
+  let within = 0;
+  if (found && p.stage === 'asr' && p.total > 0) {
+    within = Math.min(1, p.current / p.total);
+  } else if (weight > 0) {
+    within = Math.min(0.95, (p.stage_elapsed || 0) / est);
+  }
+  const fileRatio = Math.min(1, base + weight * within);
+  // 整体进度 = (已完成文件 + 当前文件进度) / 总数
+  const overall = cnt > 0 ? ((idx - 1) + fileRatio) / cnt : fileRatio;
+  const pct = Math.round(overall * 100);
+  $('#barI').style.width = pct + '%';
+  $('#bar').classList.toggle('busy', weight > 0 && within > 0 && within < 0.95 && p.total <= 0);
+  $('#barPct').textContent = pct + '%';
+  $('#barPct').className = 'bar-pct';
+  $('#bStage').textContent = p.stage === 'done' ? '完成'
+    : (p.stage === 'error' ? '失败' : (STAGE_LABELS[p.stage] || '处理中'));
 
   if (p.file_name) {
     const f = S.queue.find(x => x.name === p.file_name || p.file_name.endsWith(x.name));
@@ -1809,6 +1870,11 @@ window.onFileDone = function (d) {
     renderQueue();
   }
   $('#qCnt').textContent = S.queue.length + ' 个文件';
+  // 多文件时，按已完成数量立刻更新总百分比，不必等下一个 onProgress
+  if (S.queue.length) {
+    const doneN = S.queue.filter(x => x.status === 'done' || x.status === 'fail').length;
+    $('#barPct').textContent = Math.round(doneN / S.queue.length * 100) + '%';
+  }
 };
 
 window.onJobDone = function (r) {
@@ -1823,11 +1889,17 @@ window.onJobDone = function (r) {
   if (fail === 0 && !r.cancelled) {
     $('#bar').className = 'bar done';
     $('#barI').style.width = '100%';
+    $('#barPct').textContent = '100%';
+    $('#barPct').className = 'bar-pct done';
+    $('#bStage').textContent = '完成';
     $('#stText').innerHTML = `全部完成 · <b>${ok}</b> 个文件`;
     toast(`字幕生成完成，共 ${ok} 个文件`, 'ok');
     logLine(`全部完成：成功 ${ok} 个`, 'ok');
   } else {
     $('#bar').className = 'bar err';
+    $('#barPct').textContent = '100%';
+    $('#barPct').className = 'bar-pct err';
+    $('#bStage').textContent = '结束';
     $('#stText').innerHTML = `完成 <b>${ok}</b> 个 · 失败 <b style="color:var(--err)">${fail}</b> 个`;
     toast(`有 ${fail} 个文件失败，详见日志`, 'err');
     logLine(`结果：成功 ${ok} 个，失败 ${fail} 个`, 'warn');

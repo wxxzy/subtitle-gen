@@ -777,6 +777,7 @@ class GuiApi:
             model=s.get("model") or "turbo",
             device=s.get("device") or "auto",
             compute_type=s.get("compute_type") or "auto",
+            beam_size=int(s.get("beam_size") or 2),
             language=(s.get("language") or None),
             task="transcribe",
             prompt=(s.get("prompt") or None),
