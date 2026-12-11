@@ -111,6 +111,19 @@ class GuiApi:
 
     # ---------------------------------------------------------- 文件
 
+    def file_exists(self, path: str) -> bool:
+        """重试/重新生成前校验源文件是否仍在。
+
+        文件被移动或删除时，直接启动任务只会跑一轮必失败的流程，
+        还会把队列行的状态改乱；这里先挡一道，由前端给出明确提示。
+        """
+        try:
+            return bool(path) and os.path.isfile(path)
+        except Exception:
+            # 校验不了就放行：交给任务去报真实错误。把权限/路径异常
+            # 一律当成「文件不存在」会把正常重试静默挡掉。
+            return True
+
     def pick_files(self) -> List[str]:
         if not get_window():
             return []

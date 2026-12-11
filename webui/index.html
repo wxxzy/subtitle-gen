@@ -177,6 +177,12 @@ button.icon-only svg{margin:0}
 .q-x:hover{background:#f1e9e9;color:var(--err)}
 .q-re:hover{background:var(--brand-soft);color:var(--brand-d)}
 .q-x svg,.q-re svg{width:13px;height:13px;margin:0}
+/* 已完成行的常显预览按钮 / 失败行的重试按钮：文字按钮，不靠悬停或双击发现 */
+.q-pv,.q-re.retry{
+  border:1px solid var(--line);background:#fff;color:var(--ink2);
+  padding:2px 8px;border-radius:7px;font-size:11.5px;line-height:1.5;flex-shrink:0;
+}
+.q-pv:hover,.q-re.retry:hover{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
 .q-prog{height:3px;background:#e8edf4;border-radius:2px;overflow:hidden;margin-top:5px}
 .q-prog i{display:block;height:100%;background:linear-gradient(90deg,#5b85f8,#3b6ef5);
   border-radius:2px;transition:width .3s ease}
@@ -377,7 +383,6 @@ input[type=number]{width:76px}
     <div class="top-right">
       <div class="hint" id="envHint"><span class="dot" id="envDot"></span><span id="envTxt">检测环境…</span></div>
       <button class="ghost icon-only" id="btnToggleLog" title="显示/隐藏处理日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
-      <button class="ghost icon-only" id="btnSettings" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10.09 3V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
     </div>
   </div>
 
@@ -936,7 +941,7 @@ function toast(msg, kind='') {
     : kind==='err'
     ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M18 6L6 18M6 6l12 12"/></svg>'
     : '';
-  el.innerHTML = ico + '<span>' + msg + '</span>';
+  el.innerHTML = ico + '<span>' + escapeHtml(msg) + '</span>';
   $('#toasts').appendChild(el);
   setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity .25s';
                      setTimeout(()=>el.remove(), 250); }, kind==='err'?4200:2600);
@@ -997,9 +1002,11 @@ function renderQueue() {
         <div class="q-sub">${tagCls?`<span class="q-tag ${tagCls}">${label}</span>`:label}${dur}${sz}</div>
         ${err}${prog}
       </div>
-      ${st==='done'?`<button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
+      ${st==='done'?`<button class="q-pv" data-pv="${f.id}" title="预览这条的字幕">预览</button>
+      <button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
       </button>`:''}
+      ${st==='fail'?`<button class="q-re retry" data-re="${f.id}" title="重试这条（源文件需仍存在）" ${S.running?'disabled':''}>重试</button>`:''}
       <button class="q-x" data-del="${f.id}" title="移除" ${st==='run'?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button></div>`;
@@ -1023,12 +1030,20 @@ function bindQueueEvents() {
       renderQueue();
     };
   });
-  // 重新生成（已完成的行）
+  // 重新生成 / 重试（已完成行与失败行共用）
   $$('#qList [data-re]').forEach(b => {
     b.onclick = (e) => {
       e.stopPropagation();
       const f = S.queue.find(x => x.id === +b.dataset.re);
       if (f) regenerate(f);
+    };
+  });
+  // 已完成行的显式预览入口（双击行为保留）
+  $$('#qList [data-pv]').forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const f = S.queue.find(x => x.id === +b.dataset.pv);
+      if (f) showPreview(f);
     };
   });
   // 拖拽排序
@@ -1071,7 +1086,9 @@ function bindQueueEvents() {
 }
 
 function updateRunBtn() {
-  const has = S.queue.some(f => f.status !== 'done' && f.status !== 'fail');
+  // 失败文件也计入可运行集合：「开始生成」应能把失败的任务重跑一遍，
+  // 否则队列里只剩失败文件时按钮是灰的，用户只能删掉重新添加。
+  const has = S.queue.some(f => f.status !== 'done');
   $('#btnRun').disabled = S.running || !has;
 }
 
@@ -1568,7 +1585,7 @@ async function run(onlyPaths) {
   S.running = true;
   S.outputs = [];
   S.preview = [];
-  todo.forEach(f => { f.status = 'idle'; f.progress = null; f.msg = ''; f.errorMsg = ''; });
+  todo.forEach(f => { f.status = 'idle'; f.progress = null; f.msg = ''; f.errorMsg = ''; f.preview = []; });
   renderQueue();
 
   $('#btnRun').disabled = true;
@@ -1852,6 +1869,9 @@ window.onFileDone = function (d) {
     f.errorMsg = d.ok ? '' : (d.error || '未知错误');
   }
   if (d.outputs && d.outputs.length) S.outputs.push(...d.outputs);
+  // 预览按行缓存：每个文件记住自己的字幕预览。
+  // 之前只写全局 S.preview 且仅保留第一份，多文件时点第 2 行起看到的都是第 1 个文件的内容。
+  if (f) f.preview = (d.preview || []).slice();
   if (d.preview && d.preview.length && !S.preview.length) S.preview = d.preview;
 
   // 日志：结果 + 产出文件。
@@ -1890,6 +1910,29 @@ window.onFileDone = function (d) {
     if (pr) pr.remove();
     const ico = row.querySelector('.q-ico');
     if (ico) ico.parentElement.classList.toggle('done', !!d.ok);
+    // 操作区随状态即时更新：预览（成功）/ 重试（失败）按钮在本轮任务内就要可用，
+    // 不能等 onJobDone 的整表 renderQueue 才出现（多文件队列过程中会一直点不到）。
+    row.querySelectorAll('.q-pv, .q-re').forEach(b => b.remove());
+    const xBtn = row.querySelector('.q-x');
+    const addBtn = (btn) => { if (xBtn) row.insertBefore(btn, xBtn); else row.appendChild(btn); };
+    if (d.ok) {
+      const pv = document.createElement('button');
+      pv.className = 'q-pv'; pv.dataset.pv = f.id; pv.title = '预览这条的字幕'; pv.textContent = '预览';
+      pv.onclick = (e) => { e.stopPropagation(); showPreview(f); };
+      addBtn(pv);
+      const re = document.createElement('button');
+      re.className = 'q-re'; re.dataset.re = f.id; re.title = '按当前设置重新生成（覆盖原字幕）';
+      re.disabled = S.running;
+      re.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>';
+      re.onclick = (e) => { e.stopPropagation(); regenerate(f); };
+      addBtn(re);
+    } else {
+      const rt = document.createElement('button');
+      rt.className = 'q-re retry'; rt.dataset.re = f.id; rt.title = '重试这条（源文件需仍存在）';
+      rt.textContent = '重试'; rt.disabled = S.running;
+      rt.onclick = (e) => { e.stopPropagation(); regenerate(f); };
+      addBtn(rt);
+    }
   } else {
     renderQueue();
   }
@@ -1971,8 +2014,9 @@ window.onDroppedPaths = function (paths) {
 let pvPath = '';   // 当前预览对应的源文件路径（「重新生成」要用）
 
 function showPreview(file) {
-  let rows = S.preview;
-  if (file && file.preview && file.preview.length) rows = file.preview;
+  // 带 file 时只认该行自己的预览数据；全局 S.preview 只作为底部
+  // 「预览字幕」按钮（不带 file）的兜底，避免多文件时串内容。
+  let rows = (file ? (file.preview || []) : S.preview);
   if (!rows || !rows.length) { toast('暂无可预览的字幕内容', 'err'); return; }
 
   pvPath = (file && file.path) || '';
@@ -2075,16 +2119,39 @@ async function openStylePreview() {
 
 // 预览效果不满意时，把这条放回队列按当前设置重跑。
 // 只重跑这一个文件，不碰队列里其它已完成的任务。
-function regenerate(f) {
+// 文件存在性校验是异步的：校验期间挡住重复点击，避免两次 run() 并发
+// （第二次 start_job 会被后端拒绝并 resetRunUI，把正在跑的任务误置为空闲）。
+let regenBusy = false;
+async function regenerate(f) {
   if (S.running) { toast('正在处理，请等当前任务结束', 'warn'); return; }
-  f.status = 'idle';
-  f.progress = null;
-  f.msg = '';
-  f.errorMsg = '';
-  f.preview = [];
-  renderQueue();
-  logLine(`重新生成：${f.name}（覆盖原字幕）`, 'stage');
-  run([f.path]);
+  if (regenBusy) return;
+  regenBusy = true;
+  try {
+    // 源文件可能已被移动/删除：先校验，避免启动一轮必失败的任务。
+    let exists = true;
+    try {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.file_exists) {
+        exists = await window.pywebview.api.file_exists(f.path);
+      }
+    } catch (e) { /* 校验失败不拦重试，交给后端如实报错 */ }
+    // 等待校验期间用户可能已点了「开始生成」：此时放弃本次重试，
+    // 避免与 run() 并发进入 start_job（第二次会被拒绝并 resetRunUI 误置空闲）。
+    if (S.running) return;
+    if (!exists) {
+      toast('文件不存在：' + f.name, 'err');
+      return;
+    }
+    f.status = 'idle';
+    f.progress = null;
+    f.msg = '';
+    f.errorMsg = '';
+    f.preview = [];
+    renderQueue();
+    logLine(`重新生成：${f.name}（覆盖原字幕）`, 'stage');
+    run([f.path]);
+  } finally {
+    regenBusy = false;
+  }
 }
 
 // ---------- 打开目录 ----------
