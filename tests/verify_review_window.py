@@ -36,17 +36,23 @@ class FakeEvent:
 
 
 class FakeWindow:
+    """模拟真实 pywebview：create_window 后先排队，gui=None，evaluate_js 抛异常。"""
+
     def __init__(self, title, url, **kwargs):
         self.title = title
         self.url = url
         self.kwargs = kwargs
         self.calls: list[tuple] = []
         self.alive = True
+        self.gui = None       # 排队阶段没有原生句柄
         self.events = types.SimpleNamespace(closed=FakeEvent())
 
+    def ready(self):
+        self.gui = object()   # GUI 主循环真正创建了窗口
+
     def evaluate_js(self, js):
-        if not self.alive:
-            raise RuntimeError("window closed")
+        if not self.alive or self.gui is None:
+            raise RuntimeError("window not created yet")
         self.calls.append(("eval", js))
         return False          # 模拟 S.dirty == False
 
@@ -98,22 +104,27 @@ def main() -> int:
         chk("工作台窗口带 js_api", "js_api" in created[0].kwargs, str(created[0].kwargs.keys()))
 
         w1 = created[0]
-        rv.open_review("b.mp4")
-        chk("第二次点击不堆新窗口", len(created) == 1, str(len(created)))
-        chk("第二次点击刷新同一窗口",
+        # 窗口还在 GUI 队列里（gui=None、evaluate_js 抛异常）——旧版正是
+        # 在这里误判成死窗口又 create_window，狂点几下就批量弹出一堆。
+        for name in ("b.mp4", "c.mp4", "d.mp4", "e.mp4"):
+            rv.open_review(name)
+        chk("排队期间连点四次仍只有一个窗口", len(created) == 1, str(len(created)))
+        chk("排队期间不调用 evaluate_js", not any(c[0] == "eval" for c in w1.calls),
+            str(w1.calls))
+        chk("标题仍跟随最后一次点击", w1.title.endswith("e.mp4"), w1.title)
+
+        w1.ready()                        # GUI 主循环真正创建好窗口
+        rv.open_review("f.mp4")
+        chk("窗口建好后仍复用", len(created) == 1, str(len(created)))
+        chk("窗口建好后主动刷新页面",
             any(c[0] == "load" for c in w1.calls), str(w1.calls))
-        chk("窗口标题跟随新视频", w1.title.endswith("b.mp4"), w1.title)
         chk("刷新后把窗口置前", any(c[0] == "focus" for c in w1.calls), str(w1.calls))
 
         w1.events.closed.fire()
-        chk("用户关闭后清除引用", rv._REVIEW_WIN.get("w") is None,
+        chk("用户关闭后清除引用", rv._REVIEW_WIN.get("created") is False,
             str(rv._REVIEW_WIN))
-        rv.open_review("c.mp4")
+        rv.open_review("g.mp4")
         chk("关闭后再点击才新建", len(created) == 2, str(len(created)))
-
-        created[1].alive = False          # 模拟窗口意外销毁但没触发 closed
-        rv.open_review("d.mp4")
-        chk("死窗口自动回退新建", len(created) == 3, str(len(created)))
     finally:
         rv.REVIEW_HTML = orig_html
         rv.prepare = orig_prepare

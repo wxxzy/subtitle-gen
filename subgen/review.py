@@ -543,31 +543,23 @@ def _save_file(*file_types: str) -> str:
         return ""
 
 
-# 工作台自己的窗口引用（同样放模块级，避开 pywebview 的属性扫描）
-_REVIEW_WIN: Dict[str, Any] = {"w": None, "alive": False}
+# 工作台窗口引用（模块级，避开 pywebview 的属性扫描）。
+# created 是「已经注册过窗口」的 Python 侧标记 —— 不要用 evaluate_js 探测存活：
+# webview.start() 之后调用 create_window() 只是把窗口排进 GUI 队列，此刻
+# w.gui 还是 None，evaluate_js 会抛异常；若据此判定为死窗口再新建，
+# 每点一次就排一个，主循环稍后批量弹出 —— 正是"延时后突然开一堆"的根因。
+_REVIEW_WIN: Dict[str, Any] = {"w": None, "created": False}
+_REVIEW_LOCK = threading.Lock()
 
 
 def set_review_window(w) -> None:
     _REVIEW_WIN["w"] = w
-    _REVIEW_WIN["alive"] = w is not None
+    _REVIEW_WIN["created"] = w is not None
 
 
-def _review_window_alive() -> bool:
-    """工作台窗口是否还活着。
-
-    pywebview 没有跨端的 isAlive 属性；evaluate_js 一个常量最可靠：
-    窗口已关闭时底层 webview 会抛异常，这时候就别再往它上面 load_url。
-    """
-    w = _REVIEW_WIN.get("w")
-    if w is None or not _REVIEW_WIN.get("alive"):
-        return False
-    try:
-        w.evaluate_js("1")
-        return True
-    except Exception:
-        _REVIEW_WIN["w"] = None
-        _REVIEW_WIN["alive"] = False
-        return False
+def _window_ready(w) -> bool:
+    """窗口是否已被 GUI 主循环真正创建（排队阶段 gui 为 None）。"""
+    return w is not None and getattr(w, "gui", None) is not None
 
 
 def _notify_main(msg: str) -> None:
@@ -605,47 +597,55 @@ def open_review(video_path: str, sub_path: str = "",
     """
     if not os.path.isfile(REVIEW_HTML):
         return False
-    prepare(video_path, sub_path, sub_paths)
 
     import webview
     title = "字幕校对 · " + os.path.basename(video_path or "未选择视频")
     url = versioned_url(REVIEW_HTML)
 
-    if _review_window_alive():
-        w = _REVIEW_WIN["w"]
-        try:
-            dirty = bool(w.evaluate_js("!!(window.S && window.S.dirty)"))
-        except Exception:
-            dirty = False
+    # 锁内只做「判断是否已创建 + 必要时注册窗口」，绝不在锁里碰 GUI 调用
+    # （evaluate_js/load_url 要等 GUI 主循环，锁里调用会死锁）。
+    # 关键：created 一旦为 True 就绝不再次 create_window，哪怕窗口还在排队。
+    with _REVIEW_LOCK:
+        prepare(video_path, sub_path, sub_paths)
+        w = _REVIEW_WIN.get("w")
+        reuse = w is not None and bool(_REVIEW_WIN.get("created"))
+        if not reuse:
+            w = webview.create_window(
+                title,
+                url,
+                js_api=ReviewApi(),
+                width=1360,
+                height=880,
+                min_size=(980, 620),
+                background_color="#eef1f6",
+                text_select=True,   # 校对要能选中文本
+            )
+            # 用户关掉窗口后清标记，下次点击才允许重新创建
+            try:
+                w.events.closed += lambda *_: set_review_window(None)
+            except Exception:
+                pass
+            set_review_window(w)
+
+    if reuse:
         try:
             w.set_title(title)
-            w.load_url(url)          # 重新加载 -> pywebviewready -> boot() 取新 _INIT
-            for act in ("restore", "show", "focus"):
-                try: getattr(w, act)()
-                except Exception: pass
-            if dirty:
-                _notify_main("工作台已切换到新字幕；上一份未保存的修改未写入文件")
-            return True
         except Exception:
-            # 复用失败（窗口恰好被关掉等）：清掉引用，走新建分支
-            _REVIEW_WIN["w"] = None
-            _REVIEW_WIN["alive"] = False
-
-    api = ReviewApi()
-    w = webview.create_window(
-        title,
-        url,
-        js_api=api,
-        width=1360,
-        height=880,
-        min_size=(980, 620),
-        background_color="#eef1f6",
-        text_select=True,   # 校对要能选中文本
-    )
-    # 用户手动关掉工作台后要清引用，否则下次点击会往死窗口上 load_url
-    try:
-        w.events.closed += lambda *_: set_review_window(None)
-    except Exception:
-        pass
-    set_review_window(w)
+            pass
+        if _window_ready(w):
+            # 窗口已经真正建好：主动刷新到新会话。排队中的窗口不用管 ——
+            # 它加载页面时 boot() 会读刚更新的 _INIT，自动就是最新字幕。
+            try:
+                dirty = bool(w.evaluate_js("!!(window.S && window.S.dirty)"))
+            except Exception:
+                dirty = False
+            try:
+                w.load_url(url)
+                for act in ("restore", "show", "focus"):
+                    try: getattr(w, act)()
+                    except Exception: pass
+                if dirty:
+                    _notify_main("工作台已切换到新字幕；上一份未保存的修改未写入文件")
+            except Exception:
+                pass
     return True

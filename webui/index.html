@@ -2009,7 +2009,7 @@ function initPreview() {
     }
   };
   $('#btnPvOpen').onclick = () => openOutput();
-  $('#btnPvStyle').onclick = () => openStylePreview();
+  $('#btnPvStyle').onclick = () => reviewGate(openStylePreview);
   $('#btnPvRegen').onclick = () => {
     $('#mask').classList.remove('on');
     // 预览可能是从全局 S.preview 打开的（没带 file 对象），
@@ -2103,6 +2103,16 @@ async function openOutput() {
 }
 
 // ---------- 校对工作台 ----------
+// 防抖：狂点「校对字幕」时，后端窗口还在 GUI 队列里排队，
+// 重复发 IPC 没意义。后端已有单窗口锁，这里再挡一层减少无谓调用。
+let reviewOpening = false;
+function reviewGate(fn){
+  if (reviewOpening) return;
+  reviewOpening = true;
+  try { return fn(); }
+  finally { setTimeout(() => { reviewOpening = false; }, 900); }
+}
+
 // 目的是"对着音轨逐句修正"，所以进入时要带上视频和刚生成的字幕。
 async function openReview() {
   // 优先用已完成任务的文件；没有就用队列第一个
@@ -2141,7 +2151,7 @@ async function boot() {
   $('#btnRun').onclick = () => run();
   $('#btnCancel').onclick = cancelJob;
   $('#btnOpenOut').onclick = openOutput;
-  $('#btnReview').onclick = openReview;
+  $('#btnReview').onclick = () => reviewGate(openReview);
   $('#btnClear').onclick = async () => {
     if (S.running) { toast('正在处理，无法清空', 'err'); return; }
     if (!S.queue.length) return;
