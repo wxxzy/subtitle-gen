@@ -160,6 +160,20 @@ def test_preview_rows():
     chk("有双语版时优先用双语版", len(rows) == 2
         and rows[0]["trans"] == "你好" and rows[1]["trans"] == "世界", str(rows))
 
+    # 语言代码对不上时（自动检测失败 / 目标码别名）也要配对，不能只剩原文
+    rows = build_preview_rows([(".en", src, "en"), (".zh", trans, "zh")],
+                              src, "", "")
+    chk("语言码缺失时按顺序兜底配对", len(rows) == 2
+        and rows[0]["text"] == "Hello" and rows[0]["trans"] == "你好", str(rows))
+    rows = build_preview_rows([(".en", src, "en"), (".zh", trans, "zh")],
+                              src, "zh", "zh")
+    chk("源/目标被误判成同一语种时也配对", len(rows) == 2
+        and rows[1]["trans"] == "世界", str(rows))
+    rows = build_preview_rows([(".en", src, "en"), (".zh", trans, "zh")],
+                              src, "fr", "de")
+    chk("语言码完全不匹配时仍配对", len(rows) == 2
+        and rows[0]["trans"] == "你好", str(rows))
+
 
 # ---------------------------------------------------------------- [2] 后端桥接
 def test_review_backend():
@@ -437,6 +451,17 @@ setTimeout(async () => {
     R.renderTexts = (call.tracks || []).map(t => (t.cues||[]).map(c => c.text).join('/')).join('|');
     R.renderHint = document.getElementById('stHint').textContent;
 
+    // 切换编辑轨：右侧逐句列表跟到目标轨，浮层/合成仍用主轨
+    const editBtns = document.querySelectorAll('#trackList .tb-edit');
+    R.editBtns = editBtns.length;
+    if (editBtns.length){
+      editBtns[editBtns.length - 1].click();
+      R.editId = S.editTrackId;
+      R.editCue = S.cues[0] ? S.cues[0].text : '';
+      R.primaryCue = primaryCues()[0] ? primaryCues()[0].text : '';
+      R.activePath = activeTrack().path;
+      R.editChip = document.getElementById('editTrackName').textContent;
+    }
     R.errors = window.__errs || [];
   } catch(e) {
     R.fatal = e.message + ' | ' + (e.stack||'').split('\\n')[1];
@@ -528,6 +553,15 @@ def test_frontend():
         str(d.get("renderHint")))
     chk("提示显示 GPU 加速", "GPU" in (d.get("renderHint") or ""),
         str(d.get("renderHint")))
+
+    chk("每条附加轨都有「编辑」入口", d.get("editBtns") == 3, str(d.get("editBtns")))
+    chk("点编辑切到目标轨", d.get("editId") not in (None, "", "primary"), str(d.get("editId")))
+    chk("右侧逐句列表显示目标轨内容", d.get("editCue") == "Bonjour", str(d.get("editCue")))
+    chk("浮层/合成仍锁定主轨（双语主轨原文）",
+        str(d.get("primaryCue") or "").startswith("Hello"), str(d.get("primaryCue")))
+    chk("保存路径指向正在编辑的轨", "fr.srt" in str(d.get("activePath") or ""),
+        str(d.get("activePath")))
+    chk("头部标注当前编辑轨", bool(d.get("editChip")), str(d.get("editChip")))
 
 
 # ---------------------------------------------------------------- [4] 真实烧录

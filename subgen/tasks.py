@@ -262,13 +262,25 @@ def build_preview_rows(variants, cues, src_lang_code: str = "",
     优先用双语变体；没有就把两份单语按同一时间轴一一配对（翻译是一一对应
     的，长度必然相同）；实在没有才退回单轨。
     """
-    bi = next((v for v in variants if v[0].endswith(".bilingual")), None)
-    src_v = next((v for v in variants
-                  if v[2] == src_lang_code and v[0]
-                  and not v[0].endswith(".bilingual")), None)
-    tgt_v = next((v for v in variants
-                  if v[2] == tgt_code and v[0]
-                  and not v[0].endswith(".bilingual")), None)
+    def is_bi(v):
+        # 双语变体的后缀历史上用过 .zh-en.bilingual / .bilingual.srt 等，
+        # 只要文件名里出现 bilingual 就当双语，避免命名差异导致预览丢译文。
+        return "bilingual" in str(v[0] or "").lower()
+
+    bi = next((v for v in variants if is_bi(v)), None)
+    mono = [v for v in variants if v and v[1] and not is_bi(v)]
+    src_v = next((v for v in mono if v[2] == src_lang_code), None)
+    tgt_v = next((v for v in mono if v[2] == tgt_code), None)
+    # 兜底：语言代码对不上（自动检测、代码别名、源/目标被误判成同一语种）时，
+    # 按 variants 的固定构造顺序「源 -> 译」配对。只靠代码匹配会让预览回退到
+    # variants[0]，看起来就只有一种语言 —— 这是用户反复反馈的痛点。
+    if src_v is tgt_v:
+        tgt_v = None          # 源/目标代码相同或都为空：不能自己跟自己配对
+    if not (src_v and tgt_v):
+        if len(mono) >= 2:
+            src_v, tgt_v = mono[0], mono[1]
+        elif not src_v and mono:
+            src_v = mono[0]
 
     rows: List[dict] = []
     if bi is not None:

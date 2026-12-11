@@ -119,20 +119,37 @@ button.icon-only svg{margin:0}
 .tb-head .tb-count{font-weight:400;color:var(--ink3);font-size:11px}
 .tb-head .grow{flex:1}
 .tb-head button{font-size:11.5px;padding:3px 9px}
+/* 轨道行改成「摘要行 + 按需展开的详细样式」：
+   旧版把 8 个控件塞进同一行，flex-wrap 后每轨占 2~3 行，210px 的面板
+   只能看到 2~3 条轨，多语种一多就没法管理。 */
 .tb-row{
-  display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11.5px;
-  padding:3px 5px;border-radius:5px;background:#fff;border:1px solid var(--line);
+  font-size:11.5px;padding:4px 6px;border-radius:5px;
+  background:#fff;border:1px solid var(--line);
 }
 .tb-row.primary{background:#eef4ff;border-color:#cddcf7}
-.tb-row .tb-label{max-width:132px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+.tb-main{display:flex;align-items:center;gap:6px;min-width:0}
+.tb-main .tb-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
   font-weight:600;color:var(--ink)}
-.tb-row .tb-tag{font-size:10px;color:var(--ink3);font-weight:400}
-.tb-row select{width:66px;padding:2px 4px;font-size:11.5px}
+.tb-row .tb-tag{font-size:10px;color:var(--ink3);font-weight:400;flex-shrink:0}
+.tb-row select{width:64px;padding:2px 4px;font-size:11.5px;flex-shrink:0}
 .tb-row input[type=number]{width:52px;padding:2px 4px;font-size:11.5px}
 .tb-row input[type=color]{width:30px;height:23px;padding:1px;border:1px solid var(--line);border-radius:4px;background:#fff}
 .tb-row input[type=checkbox]{accent-color:var(--brand)}
-.tb-row label{display:inline-flex;align-items:center;gap:3px;color:var(--ink2);white-space:nowrap}
-.tb-del{border:none;background:none;color:var(--ink3);cursor:pointer;font-size:15px;line-height:1;padding:0 3px}
+.tb-row label{display:inline-flex;align-items:center;gap:3px;color:var(--ink2);white-space:nowrap;flex-shrink:0}
+.tb-expand,.tb-edit{
+  border:none;background:none;color:var(--ink3);cursor:pointer;flex-shrink:0;
+  font-size:11px;padding:2px 5px;border-radius:4px;line-height:1.2;
+}
+.tb-edit{color:var(--brand-d)}
+.tb-expand:hover{background:#eef3ff;color:var(--brand-d)}
+.tb-row.open .tb-expand{color:var(--brand-d);background:var(--brand-soft)}
+.tb-detail{
+  display:none;align-items:center;gap:7px;flex-wrap:wrap;
+  margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);
+}
+.tb-row.open .tb-detail{display:flex}
+.tb-detail label{font-size:10.5px}
+.tb-del{border:none;background:none;color:var(--ink3);cursor:pointer;font-size:15px;line-height:1;padding:0 3px;flex-shrink:0}
 .tb-del:hover{color:var(--err)}
 .tb-hint{font-size:10.5px;color:var(--ink3);line-height:1.5}
 
@@ -200,6 +217,10 @@ button.icon-only svg{margin:0}
 }
 .r-head h3{font-size:13.5px;font-weight:700}
 .stat{font-size:11.5px;color:var(--ink3)}
+.edit-chip{
+  font-size:10.5px;color:var(--brand-d);background:var(--brand-soft);
+  border:1px solid #cddcf7;border-radius:6px;padding:1px 7px;white-space:nowrap;
+}
 .dotd{width:5px;height:5px;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:1px}
 .filter{display:inline-flex;background:#eef1f6;border-radius:8px;padding:2px;gap:2px;margin-left:auto}
 .filter button{
@@ -474,6 +495,7 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
       <div class="r-head">
         <h3>字幕</h3>
         <span class="stat" id="stat">未载入</span>
+        <span class="edit-chip" id="editTrackName" title="当前正在逐句编辑的字幕轨">主字幕</span>
         <button class="ghost" id="btnToggleStyle" title="设置字幕样式、位置并合成视频" style="margin-left:auto">样式与合成</button>
         <div class="filter" id="filterAll">
           <button data-f="all" class="on">全部</button>
@@ -489,7 +511,7 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
           <button class="ghost" id="btnAddTrack" title="载入其它语种的字幕文件，叠加显示（可多选）">+ 添加字幕轨</button>
         </div>
         <div id="trackList"></div>
-        <div class="tb-hint">多条轨会同时叠加显示；合成视频按同样配置一次烧录。主轨可在右侧逐句编辑，其余轨只读。</div>
+        <div class="tb-hint">多条轨同时叠加显示，点轨道上的「编辑」即可逐句修改任意一条；合成时按各轨样式一次烧录。</div>
       </div>
       <!-- 样式面板：默认收起，展开后视频区仍然可见，改样式即刻生效 -->
       <div class="style-panel" id="stylePanel" style="display:none">
@@ -645,7 +667,44 @@ const S = {
   hasVideo: false,
   style: null,       // 字幕样式（与后端 DEFAULT_STYLE 同结构）
   tracks: [],        // 字幕轨：[{id,key,path,label,cues,primary,enabled,position,color,font_size,bold}]
+  editTrackId: 'primary',  // 右侧正在逐句编辑哪一条轨
 };
+/* S.cues 指向「当前编辑轨」的字幕数组。这样上百处逐句编辑/撤销/时间轴代码
+   不用改写就能作用在任意轨上；浮层与合成仍固定用主轨（见 primaryCues()）。 */
+let _cuesFallback = [];
+Object.defineProperty(S, 'cues', {
+  configurable: true,
+  get(){
+    const t = S.tracks.find(x => x && x.id === S.editTrackId)
+           || S.tracks.find(x => x && x.primary)
+           || S.tracks[0];
+    return (t && t.cues) || _cuesFallback;
+  },
+  set(v){
+    const t = S.tracks.find(x => x && x.id === S.editTrackId)
+           || S.tracks.find(x => x && x.primary)
+           || S.tracks[0];
+    if (t) t.cues = v; else _cuesFallback = v;
+  },
+});
+function primaryCues(){
+  const p = S.tracks.find(x => x && x.primary) || S.tracks[0];
+  return (p && p.cues) || _cuesFallback;
+}
+function activeTrack(){
+  return S.tracks.find(x => x && x.id === S.editTrackId)
+      || S.tracks.find(x => x && x.primary) || S.tracks[0] || null;
+}
+function setEditTrack(id){
+  const t = S.tracks.find(x => x && x.id === id);
+  if (!t) return;
+  S.editTrackId = t.id;
+  S.cur = S.cues.length ? 0 : -1;
+  renderTrackBar();
+  renderCues(); updateStat(); tlRender();
+  $('#editTrackName').textContent = t.label || '字幕';
+  toast('正在编辑：' + (t.label || '字幕'), 'ok');
+}
 const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
   outline:2, outline_color:'#000000', shadow:1,
@@ -955,7 +1014,20 @@ function defaultTrackStyle(i){
 function primaryIsBilingual(){
   const p = (S.tracks || []).find(t => t && t.primary);
   const key = String((p && (p.key || p.path)) || '').toLowerCase();
-  return key.indexOf('bilingual') >= 0;
+  if (key.indexOf('bilingual') >= 0) return true;
+  // 命名形如 movie.zh-en.srt / movie.en-zh.srt 的也是双语，
+  // 不能只认 bilingual 后缀，否则多行内容会被当成单语折行。
+  if (/\.(zh|en|ja|ko|fr|de|es|ru)-(zh|en|ja|ko|fr|de|es|ru)(\.|$)/.test(key)) return true;
+  // 文件名没线索时看内容：每条都恰好两行、且两行语种不同（一行中日韩、一行拉丁），
+  // 基本可以确定是原文+译文，而不是单语里的排版折行。
+  const cs = ((p && p.cues) || S.cues || []).filter(c => c && String(c.text || '').trim());
+  if (cs.length < 2) return false;
+  const sample = cs.slice(0, 20);
+  const hasCJK = (s) => /[\u4e00-\u9fff\u3040-\u30ff\uac00-\ud7af]/.test(s);
+  return sample.every(c => {
+    const lines = String(c.text || '').split('\n').filter(x => x.trim());
+    return lines.length === 2 && hasCJK(lines[0]) !== hasCJK(lines[1]);
+  });
 }
 function splitCueText(text){
   const parts = String(text || '').split('\n');
@@ -1018,22 +1090,29 @@ function renderTrackBar(){
   const box = $('#trackList'); if (!box) return;
   $('#tbCount').textContent = S.tracks.length + ' 条';
   box.innerHTML = S.tracks.map(t => `
-    <div class="tb-row ${t.primary ? 'primary' : ''}" data-id="${t.id}">
-      <label title="是否在画面上显示这一轨"><input type="checkbox" class="tb-on" ${t.enabled?'checked':''}> 显示</label>
-      <span class="tb-label" title="${escapeHtml(t.path)}">${escapeHtml(t.label)}</span>
-      ${t.primary ? '<span class="tb-tag">主轨 · 可编辑</span>' : ''}
-      <select class="tb-pos" title="这一轨的位置">
-        <option value="bottom" ${t.position==='bottom'?'selected':''}>底部</option>
-        <option value="center" ${t.position==='center'?'selected':''}>居中</option>
-        <option value="top" ${t.position==='top'?'selected':''}>顶部</option>
-      </select>
-      ${t.primary ? '' : `
-        <input type="color" class="tb-color" value="${escapeHtml(t.color)}" title="颜色">
-        <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}" title="字号，0=跟随主字号">
-        <input type="number" class="tb-offset" min="-3000" max="3000" step="2"
-               value="${t.offset||0}" title="上下微调：正数上移、负数下移（像素，范围可跨整个画面）">
-        <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>
+    <div class="tb-row ${t.primary ? 'primary' : ''} ${t._open ? 'open' : ''}" data-id="${t.id}">
+      <div class="tb-main">
+        <label title="是否在画面上显示这一轨"><input type="checkbox" class="tb-on" ${t.enabled?'checked':''}> 显示</label>
+        <span class="tb-label" title="${escapeHtml(t.path)}">${escapeHtml(t.label)}</span>
+        ${t.primary ? '<span class="tb-tag">主轨</span>' : ''}
+        ${t.id === S.editTrackId ? '<span class="tb-tag" style="color:var(--brand-d)">编辑中</span>'
+          : `<button class="tb-edit" title="切换到这条轨逐句编辑">编辑</button>`}
+        <select class="tb-pos" title="这一轨的位置">
+          <option value="bottom" ${t.position==='bottom'?'selected':''}>底部</option>
+          <option value="center" ${t.position==='center'?'selected':''}>居中</option>
+          <option value="top" ${t.position==='top'?'selected':''}>顶部</option>
+        </select>
+        ${t.primary ? '' : `<button class="tb-expand" title="展开/收起这一轨的样式">${t._open?'收起':'样式'}</button>
         <button class="tb-del" title="移除这一轨">×</button>`}
+      </div>
+      <div class="tb-detail">
+        ${t.primary
+          ? '<span class="tb-hint">主轨的字号/颜色在下方「样式与合成」中统一设置</span>'
+          : `<label title="文字颜色">色 <input type="color" class="tb-color" value="${escapeHtml(t.color)}"></label>
+             <label title="字号，0=跟随主字号">号 <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}"></label>
+             <label title="上下微调：正数上移、负数下移（像素）">移 <input type="number" class="tb-offset" min="-3000" max="3000" step="2" value="${t.offset||0}"></label>
+             <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>`}
+      </div>
     </div>`).join('');
   if (!S.tracks.length)
     box.innerHTML = '<div class="tb-hint">还没有字幕轨，点「+ 添加字幕轨」可一次载入多个语种。</div>';
@@ -1060,7 +1139,17 @@ function onTrackInput(e){
 }
 function onTrackClick(e){
   const btn = e.target.closest && e.target.closest('.tb-del');
-  if (btn){ const row = btn.closest('.tb-row'); if (row) removeTrack(row.dataset.id); }
+  if (btn){ const row = btn.closest('.tb-row'); if (row) removeTrack(row.dataset.id); return; }
+  const ed = e.target.closest && e.target.closest('.tb-edit');
+  if (ed){ const row = ed.closest('.tb-row'); if (row) setEditTrack(row.dataset.id); return; }
+  const exp = e.target.closest && e.target.closest('.tb-expand');
+  if (exp){
+    const row = exp.closest('.tb-row'); if (!row) return;
+    const t = S.tracks.find(x => x.id === row.dataset.id); if (!t) return;
+    t._open = !t._open;
+    row.classList.toggle('open', t._open);
+    exp.textContent = t._open ? '收起' : '样式';
+  }
 }
 
 function syncOverlay(){
@@ -1068,7 +1157,7 @@ function syncOverlay(){
   const root = $('#subOverlay'), pg = $('#ovPrimary');
   const srcEl = $('#subOverlaySrc'), transEl = $('#subOverlayTrans');
   const layers = S.style.layers || DEFAULT_STYLE.layers;
-  const c = S.cues[S.cur];
+  const c = primaryCues()[S.cur];
   // 预览不该只在播放中可见：暂停、点选某句、拖时间轴时也要能看到全部语种。
   // 没有视频时用当前句起点当作时间点，保证纯字幕校对也有浮层。
   const sw = $('#showOverlay');
@@ -1153,7 +1242,7 @@ function applyOverlayStyle(){
 
   // ---- 分组定位 ----
   const groups = [];
-  const hasTrans = S.cues.some(c => splitCueText(c.text).trans);
+  const hasTrans = primaryCues().some(c => splitCueText(c.text).trans);
   const pSize = srcLayer.font_size ? Number(srcLayer.font_size) : base;
   const tSize = transLayer.font_size ? Number(transLayer.font_size) : Math.round(base * 0.82);
   groups.push({el:$('#ovPrimary'), pos:st.position || 'bottom',
@@ -1261,7 +1350,7 @@ function buildRenderTracks(st){
                   shadow:st.shadow, margin:st.margin};
   const srcL = st.layers.src, transL = st.layers.trans;
   const split = (c) => splitCueText(c.text);
-  const rows = S.cues.map(c => ({
+  const rows = primaryCues().map(c => ({
     start:c.start, end:c.end,
     src:split(c).src, trans:split(c).trans,
   }));
@@ -1370,7 +1459,7 @@ function bindStyleUI(){
       // 第 3 个参数是 out_path，必须留空；tracks 放第 4 个。
       // （早期写成 render_video(style, cues, tracks) 会把轨道数组当输出路径，
       //   后端交给 FFmpeg 后必然报 TypeError，表现为"合成失败"。）
-      const r = await window.pywebview.api.render_video(S.style, S.cues, '', tracks);
+      const r = await window.pywebview.api.render_video(S.style, primaryCues(), '', tracks);
       if (r && r.ok){
         const enc = r.encoder === 'nvenc' ? ' · GPU 加速' : '';
         const fmt = r.codec === 'hevc' ? 'HEVC' : 'H.264';
@@ -1476,7 +1565,8 @@ function bindUI(){
 
 async function saveNow(){
   if (!S.cues.length){ toast('没有字幕可保存', 'err'); return; }
-  const target = S.subPath;
+  const tr = activeTrack();
+  const target = (tr && tr.path) || S.subPath;
   if (!target){ toast('不知道保存到哪，请先载入字幕', 'err'); return; }
   try {
     const r = await window.pywebview.api.save_subtitle(target, S.cues.map(c => ({
@@ -1497,6 +1587,7 @@ function applySubtitle(data, opt){
   opt = opt || {};
   if (!data || !data.cues){ toast('字幕载入失败', 'err'); return; }
   S.subPath = data.path || '';
+  S.editTrackId = 'primary';   // 载入新主轨时回到主轨编辑
   S.cues = data.cues.map(c => ({...c, orig: c.text}));
   S.cur = S.cues.length ? 0 : -1;
   S.dirty = false;

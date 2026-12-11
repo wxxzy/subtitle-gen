@@ -191,12 +191,18 @@ button.icon-only svg{margin:0}
 
 /* ---------- 设置面板 ---------- */
 .set{display:flex;flex-direction:column;gap:9px}
-.grp{}
+/* 分组可折叠：设置项多而侧栏窄，全部展开要滚很久才能找到「搜索宽度」。
+   点分组标题即可收起/展开，状态记住；常用组（识别/翻译）默认展开。 */
 .grp-t{
   font-size:10.5px;font-weight:700;color:var(--ink3);letter-spacing:.06em;
   text-transform:uppercase;margin-bottom:5px;display:flex;align-items:center;gap:7px;
+  cursor:pointer;user-select:none;padding:2px 0;
 }
+.grp-t:hover{color:var(--brand-d)}
+.grp-t::before{content:'▾';font-size:9px;width:9px;flex-shrink:0;color:var(--ink3)}
+.grp.fold .grp-t::before{content:'▸'}
 .grp-t::after{content:'';flex:1;height:1px;background:var(--line2)}
+.grp.fold > .row{display:none}
 .row{display:flex;align-items:center;gap:9px;padding:2px 0;min-height:25px}
 .row-l{font-size:12.5px;color:var(--ink2);flex-shrink:0;width:80px}
 .row-c{flex:1;display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
@@ -410,7 +416,7 @@ input[type=number]{width:76px}
       <div class="card-bd">
         <div class="set">
 
-          <div class="grp">
+          <div class="grp" data-grp="asr">
             <div class="grp-t">识别</div>
             <div class="row">
               <div class="row-l">模型</div>
@@ -440,7 +446,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp fold" data-grp="fixup">
             <div class="grp-t">识别纠错</div>
             <div class="row">
               <div class="row-l">转简体</div>
@@ -475,7 +481,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp" data-grp="translate">
             <div class="grp-t">翻译</div>
             <div class="row">
               <div class="row-l">生成译文</div>
@@ -566,7 +572,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp fold" data-grp="output">
             <div class="grp-t">输出</div>
             <div class="row">
               <div class="row-l">格式</div>
@@ -586,7 +592,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp fold" data-grp="final">
             <div class="grp-t">成片</div>
             <div class="row">
               <div class="row-l">烧录字幕</div>
@@ -604,7 +610,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp fold" data-grp="desub">
             <div class="grp-t">原字幕处理</div>
             <div class="row">
               <div class="row-l">去除原字幕</div>
@@ -651,7 +657,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp fold" data-grp="layout">
             <div class="grp-t">排版</div>
             <div class="row">
               <div class="row-l">每行字数</div>
@@ -676,7 +682,7 @@ input[type=number]{width:76px}
             </div>
           </div>
 
-          <div class="grp">
+          <div class="grp fold" data-grp="advanced">
             <div class="grp-t">高级</div>
             <div class="row">
               <div class="row-l">搜索宽度</div>
@@ -1410,6 +1416,24 @@ async function testLlm() {
 }
 
 function initSettings() {
+  // 分组折叠：记住上次展开状态，避免每次都在窄侧栏里翻找高级选项
+  $$('.grp').forEach(g => {
+    const key = g.dataset.grp;
+    if (!key) return;
+    try {
+      const saved = localStorage.getItem('subgen_grp_' + key);
+      if (saved !== null) g.classList.toggle('fold', saved === '1');
+    } catch (e) {}
+    const title = g.querySelector('.grp-t');
+    if (!title) return;
+    title.title = '点击展开/收起这一组';
+    title.onclick = () => {
+      g.classList.toggle('fold');
+      try { localStorage.setItem('subgen_grp_' + key, g.classList.contains('fold') ? '1' : '0'); }
+      catch (e) {}
+    };
+  });
+
   SET_KEYS.forEach(id => {
     const el = $('#'+id);
     if (!el) return;
@@ -2011,7 +2035,10 @@ function subsFor(f) {
   const seen = new Set(), subs = [];
   S.outputs.forEach(p => {
     if (!/\.(srt|ass|vtt)$/i.test(p)) return;
-    if (!baseName(p).includes(base)) return;
+    // 必须「视频主名」后紧跟 . 才是这条视频的字幕；用 includes 会把
+    // 「第8课」这类前缀相同的其它视频字幕也当成同一条带进工作台。
+    const nm = baseName(p);
+    if (nm !== base && !nm.startsWith(base + '.')) return;
     const key = p.toLowerCase();
     if (seen.has(key)) return;
     seen.add(key);
