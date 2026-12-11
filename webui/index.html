@@ -339,6 +339,12 @@ input[type=number]{width:76px}
 .modal-bd{padding:6px 20px 18px;overflow:auto;flex:1}
 .modal-ft{padding:12px 20px;border-top:1px solid var(--line);display:flex;
   gap:8px;justify-content:flex-end;flex-shrink:0;background:#fbfcfe}
+/* 通用确认框：比预览弹层窄，危险动作的确认按钮用红色主色 */
+.modal.cf{max-width:440px}
+.cf-bd{padding:16px 20px 20px;font-size:13px;color:var(--ink2);line-height:1.7}
+button.primary.danger{background:linear-gradient(180deg,#e0484d,#d33036);
+  border-color:transparent;box-shadow:0 2px 8px rgba(224,57,62,.3)}
+button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);color:#fff}
 
 .cue{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--line2)}
 .cue:last-child{border-bottom:none}
@@ -791,6 +797,18 @@ input[type=number]{width:76px}
       <button id="btnPvStyle" title="打开工作台调整字幕位置、字体、颜色并合成视频">样式预览与合成</button>
       <button id="btnPvRegen" title="按当前设置重跑，覆盖已生成的字幕">重新生成这条</button>
       <button class="primary" id="btnPvOk">知道了</button>
+    </div>
+  </div>
+</div>
+
+<!-- 通用确认弹层（清空队列 / 恢复默认 / 关闭拦截共用） -->
+<div class="mask" id="cfMask">
+  <div class="modal cf">
+    <div class="modal-hd"><h3 id="cfTitle">确认</h3></div>
+    <div class="modal-bd cf-bd" id="cfMsg"></div>
+    <div class="modal-ft">
+      <button id="cfCancel">取消</button>
+      <button class="primary" id="cfOk">确定</button>
     </div>
   </div>
 </div>
@@ -1550,7 +1568,14 @@ function initSettings() {
     const r = await window.pywebview.api.pick_folder();
     if (r) { $('#sOut').value = r; saveSettings(); }
   };
-  $('#btnResetSet').onclick = () => {
+  $('#btnResetSet').onclick = async () => {
+    const ok = await confirmDialog({
+      title: '恢复默认设置',
+      message: '将把识别、翻译、输出、成片等所有设置恢复为默认值，确定继续？',
+      okText: '恢复默认',
+      danger: true,
+    });
+    if (!ok) return;
     applySettings({
       model:'turbo', language:'zh', denoise:false, translate:'en', bilingual:false,
       api_key:'', glossary:'', output:'', burn:false, mux:false,
@@ -1565,6 +1590,9 @@ function initSettings() {
 // ---------- 运行 ----------
 // onlyPaths: 重新生成时只跑指定文件（否则默认跑所有未完成的）
 async function run(onlyPaths) {
+  // 统一兜底：快捷键、双击等入口可能在任务运行中被触发，重复启动会被后端
+  // 拒绝并把界面误置为空闲（见 resetRunUI 的副作用）。
+  if (S.running) return;
   const todo = (onlyPaths && onlyPaths.length)
     ? S.queue.filter(f => onlyPaths.includes(f.path))
     : S.queue.filter(f => f.status !== 'done');
@@ -2066,9 +2094,37 @@ function initPreview() {
     if (!f) { toast('找不到对应的源文件，请把文件重新加入队列', 'err'); return; }
     regenerate(f);
   };
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') $('#mask').classList.remove('on');
+  // Esc 统一由 boot 的全局快捷键处理（优先级：确认框 > 预览弹层 > 运行中停止）
+}
+
+// ---------- 通用确认框 ----------
+// 危险操作（清空队列 / 恢复默认 / 运行中关闭）统一走这里：
+// 自绘 modal 支持两行文案和红色确认键，pywebview 原生确认只有两选一且不可控样式。
+let cfResolve = null;
+function confirmDialog(opt) {
+  return new Promise((resolve) => {
+    // 已有确认框挂起（正常鼠标路径被遮罩挡住，但快捷键/后续 R5 关闭拦截
+    // 可能从别的入口触发）：先按「取消」结算旧的，避免它的调用方永久挂起。
+    if (cfResolve) closeConfirm(false);
+    cfResolve = resolve;
+    $('#cfTitle').textContent = (opt && opt.title) || '确认';
+    $('#cfMsg').textContent = (opt && opt.message) || '';
+    const ok = $('#cfOk');
+    ok.textContent = (opt && opt.okText) || '确定';
+    ok.className = 'primary' + (opt && opt.danger ? ' danger' : '');
+    $('#cfMask').classList.add('on');
   });
+}
+function closeConfirm(v) {
+  $('#cfMask').classList.remove('on');
+  const r = cfResolve;
+  cfResolve = null;
+  if (r) r(!!v);
+}
+function initConfirm() {
+  $('#cfOk').onclick = () => closeConfirm(true);
+  $('#cfCancel').onclick = () => closeConfirm(false);
+  $('#cfMask').onclick = (e) => { if (e.target.id === 'cfMask') closeConfirm(false); };
 }
 
 // 收集某个视频对应的**全部**语种字幕（源语言 / 译文 / 双语）。
@@ -2204,10 +2260,16 @@ async function openReview() {
 }
 
 // ---------- 启动 ----------
+// pywebview 注入时机不确定：ready 事件和兜底轮询可能各触发一次 boot，
+// 用一次性标志保证初始化（尤其全局事件监听）只执行一遍，避免快捷键被双注册。
+let booted = false;
 async function boot() {
+  if (booted) return;
+  booted = true;
   initDrop();
   initSettings();
   initPreview();
+  initConfirm();
   initLog();
   // 恢复上次的日志面板显隐
   try {
@@ -2222,9 +2284,48 @@ async function boot() {
   $('#btnClear').onclick = async () => {
     if (S.running) { toast('正在处理，无法清空', 'err'); return; }
     if (!S.queue.length) return;
+    const n = S.queue.length;
+    const ok = await confirmDialog({
+      title: '清空队列',
+      message: `确定清空队列中的 ${n} 个文件？只移除队列，不会删除磁盘上的文件。`,
+      okText: '清空',
+      danger: true,
+    });
+    if (!ok) return;
+    // 确认期间任务可能已被启动（异步重试返回、遮罩下的键盘/原生点击），
+    // 这里必须再查一次，否则会把正在运行的队列清掉。
+    if (S.running) { toast('正在处理，无法清空', 'err'); return; }
     S.queue = [];
     renderQueue();
   };
+
+  // 全局快捷键：Ctrl+O 添加文件、Ctrl+Enter 开始生成、Esc 关闭弹层/停止任务。
+  // 焦点在输入类元素上时不抢键，避免影响正常输入（与 requirements E1 边界一致）。
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
+                         || t.tagName === 'SELECT' || t.isContentEditable);
+    if (typing) return;
+    // 确认框打开时只允许 Esc 关闭它，其它快捷键一律不响应——
+    // 否则可能在「清空队列」等待确认期间启动任务，确认后把运行中的队列清掉。
+    if ($('#cfMask').classList.contains('on')) {
+      if (e.key === 'Escape') closeConfirm(false);
+      return;
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault(); pickFiles(); return;
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === 'Enter') {
+      e.preventDefault();
+      if (!$('#btnRun').disabled) run();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if ($('#mask').classList.contains('on')) { $('#mask').classList.remove('on'); return; }
+      if (S.running) cancelJob();
+    }
+  });
+
   renderQueue();
 
   // 持续轮询事件队列（150ms 一次，开销可忽略）
@@ -2259,15 +2360,19 @@ async function boot() {
   }
 }
 
-// pywebview 注入 api 的时机不确定，等它就绪
-if (window.pywebview && window.pywebview.api) {
+// pywebview 注入 api 的时机不确定，等它就绪。
+// 注意 api 对象可能先注入、方法后创建：只看 api 存在会在空对象上早锁 booted，
+// 之后的 ready 事件也被挡掉，本会话永远不会恢复设置 —— 必须等真正的方法就绪。
+const apiReady = () => window.pywebview && window.pywebview.api
+  && typeof window.pywebview.api.get_env === 'function';
+if (apiReady()) {
   boot();
 } else {
   window.addEventListener('pywebviewready', boot);
   // 兜底：某些版本不触发该事件
   let tries = 0;
   const t = setInterval(() => {
-    if (window.pywebview && window.pywebview.api) { clearInterval(t); boot(); }
+    if (apiReady()) { clearInterval(t); boot(); }
     else if (++tries > 60) { clearInterval(t); $('#envTxt').textContent = 'API 未就绪'; }
   }, 100);
 }
