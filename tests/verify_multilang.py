@@ -461,7 +461,23 @@ setTimeout(async () => {
       R.primaryCue = primaryCues()[0] ? primaryCues()[0].text : '';
       R.activePath = activeTrack().path;
       R.editChip = document.getElementById('editTrackName').textContent;
+      // 切轨后主轨浮层仍按自己的时间轴显示，不该因为编辑轨 cur 复位而消失
+      media.currentTime = 0.5; syncOverlay();
+      R.primaryVisibleAfterSwitch =
+        !document.getElementById('ovPrimary').classList.contains('hide');
+      R.primarySrcAfterSwitch = document.getElementById('subOverlaySrc').textContent;
     }
+    // 未保存状态按轨隔离；撤销跨轨时自动切回快照所属的轨
+    setEditTrack('primary'); S.cur = 0;   // 走正式切换，DOM 才会重绘
+    tlPushHist();
+    S.cues[0].text = 'CHANGED'; S.dirty = true; updateStat();
+    R.dirtyBefore = document.getElementById('stat').textContent.indexOf('未保存') >= 0;
+    const eb = document.querySelectorAll('#trackList .tb-edit');
+    if (eb.length) eb[0].click();
+    R.dirtyAfter = document.getElementById('stat').textContent.indexOf('未保存') >= 0;
+    tlUndo();
+    R.undoTrack = S.editTrackId;
+    R.undoText = primaryCues()[0] ? primaryCues()[0].text : '';
     R.errors = window.__errs || [];
   } catch(e) {
     R.fatal = e.message + ' | ' + (e.stack||'').split('\\n')[1];
@@ -562,6 +578,16 @@ def test_frontend():
     chk("保存路径指向正在编辑的轨", "fr.srt" in str(d.get("activePath") or ""),
         str(d.get("activePath")))
     chk("头部标注当前编辑轨", bool(d.get("editChip")), str(d.get("editChip")))
+    chk("切轨后主轨浮层仍可见", d.get("primaryVisibleAfterSwitch") is True,
+        str(d.get("primaryVisibleAfterSwitch")))
+    chk("切轨后浮层显示主轨原文",
+        str(d.get("primarySrcAfterSwitch") or "").startswith("Hello"),
+        str(d.get("primarySrcAfterSwitch")))
+    chk("本轨修改显示未保存", d.get("dirtyBefore") is True, str(d.get("dirtyBefore")))
+    chk("切到别的轨不串未保存状态", d.get("dirtyAfter") is False, str(d.get("dirtyAfter")))
+    chk("撤销跨轨自动切回主轨", d.get("undoTrack") == "primary", str(d.get("undoTrack")))
+    chk("撤销恢复主轨原文",
+        str(d.get("undoText") or "").startswith("Hello"), str(d.get("undoText")))
 
 
 # ---------------------------------------------------------------- [4] 真实烧录

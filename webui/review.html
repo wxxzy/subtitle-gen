@@ -697,12 +697,18 @@ function activeTrack(){
 }
 function setEditTrack(id){
   const t = S.tracks.find(x => x && x.id === id);
-  if (!t) return;
+  if (!t || t.id === S.editTrackId) return;
+  // 未保存状态是按轨的：否则 A 轨改完没存就切到 B 轨，
+  // 顶栏还显示「未保存」，用户会误以为保存按钮在存 A 轨。
+  const old = activeTrack();
+  if (old) old._dirty = !!S.dirty;
   S.editTrackId = t.id;
   S.cur = S.cues.length ? 0 : -1;
-  renderTrackBar();
-  renderCues(); updateStat(); tlRender();
+  S.dirty = !!t._dirty;
+  renderTrackBar();          // 里面会 renderCues() -> tlRender()
+  updateStat();
   $('#editTrackName').textContent = t.label || '字幕';
+  syncOverlay();             // 主轨浮层按自己的时间轴定位，不受编辑轨切换影响
   toast('正在编辑：' + (t.label || '字幕'), 'ok');
 }
 const DEFAULT_STYLE = {
@@ -1157,17 +1163,24 @@ function syncOverlay(){
   const root = $('#subOverlay'), pg = $('#ovPrimary');
   const srcEl = $('#subOverlaySrc'), transEl = $('#subOverlayTrans');
   const layers = S.style.layers || DEFAULT_STYLE.layers;
-  const c = primaryCues()[S.cur];
+  const pc = primaryCues();
   // 预览不该只在播放中可见：暂停、点选某句、拖时间轴时也要能看到全部语种。
   // 没有视频时用当前句起点当作时间点，保证纯字幕校对也有浮层。
+  // 注意 S.cur 属于「当前编辑轨」，切换去编辑别的轨后会复位；主轨浮层必须
+  // 按自己的时间轴找当前句，不能拿编辑轨的下标，否则切轨后浮层整片消失。
   const sw = $('#showOverlay');
-  const t = media ? media.currentTime : (c ? c.start + 0.1 : -1);
+  let t = media ? media.currentTime : -1;
+  let c = pc[S.cur];
+  if (t < 0 && c) t = c.start + 0.1;
+  if (t >= 0 && !(c && t >= c.start - 0.2 && t <= c.end + 0.4)){
+    c = pc.find(x => t >= x.start - 0.2 && t <= x.end + 0.4) || null;
+  }
   if (!sw || !sw.checked || t < 0){
     pg.classList.add('hide');
     root.querySelectorAll('.ov-group[data-extra]').forEach(g => g.classList.add('hide'));
     return;
   }
-  if (c && t >= c.start - 0.2 && t <= c.end + 0.4){
+  if (c){
     const {src, trans} = splitCueText(c.text);
     srcEl.textContent = src; transEl.textContent = trans;
     srcEl.classList.toggle('hide', !src || !(layers.src || {}).enabled);
@@ -1574,6 +1587,7 @@ async function saveNow(){
     })));
     if (r && r.ok){
       S.dirty = false;
+      if (tr) tr._dirty = false;
       S.cues.forEach(c => { c.orig = c.text; });
       renderCues();
       toast('已保存到 ' + (r.path || target).split(/[\\/]/).pop(), 'ok');
@@ -1767,9 +1781,19 @@ function tlUpdateInfo(){
 // ---- 撤销/重做
 function tlSnapshot(){
   return {
+    trackId: S.editTrackId,   // 快照必须记住属于哪条轨，否则切轨后撤销会串轨
     cues: S.cues.map(c => ({...c})),
     cur: S.cur,
   };
+}
+function restoreSnapshot(st){
+  // 撤销/重做跨轨时自动切回快照所属的轨，避免把 A 轨内容灌进 B 轨
+  if (st && st.trackId && st.trackId !== S.editTrackId){
+    const t = S.tracks.find(x => x && x.id === st.trackId);
+    if (t){ setEditTrack(t.id); $('#editTrackName').textContent = t.label || '字幕'; }
+  }
+  S.cues = st.cues; S.cur = st.cur; S.dirty = true;
+  renderCues(); tlRender(); tlUpdateInfo();
 }
 function tlPushHist(){
   TL.hist.push(tlSnapshot());
@@ -1780,17 +1804,13 @@ function tlPushHist(){
 function tlUndo(){
   if (!TL.hist.length) return;
   TL.future.push(tlSnapshot());
-  const st = TL.hist.pop();
-  S.cues = st.cues; S.cur = st.cur; S.dirty = true;
-  renderCues(); tlRender(); tlUpdateInfo();
+  restoreSnapshot(TL.hist.pop());
   toast('已撤销', 'ok');
 }
 function tlRedo(){
   if (!TL.future.length) return;
   TL.hist.push(tlSnapshot());
-  const st = TL.future.pop();
-  S.cues = st.cues; S.cur = st.cur; S.dirty = true;
-  renderCues(); tlRender(); tlUpdateInfo();
+  restoreSnapshot(TL.future.pop());
   toast('已重做', 'ok');
 }
 

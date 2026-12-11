@@ -544,11 +544,42 @@ def _save_file(*file_types: str) -> str:
 
 
 # 工作台自己的窗口引用（同样放模块级，避开 pywebview 的属性扫描）
-_REVIEW_WIN: Dict[str, Any] = {"w": None}
+_REVIEW_WIN: Dict[str, Any] = {"w": None, "alive": False}
 
 
 def set_review_window(w) -> None:
     _REVIEW_WIN["w"] = w
+    _REVIEW_WIN["alive"] = w is not None
+
+
+def _review_window_alive() -> bool:
+    """工作台窗口是否还活着。
+
+    pywebview 没有跨端的 isAlive 属性；evaluate_js 一个常量最可靠：
+    窗口已关闭时底层 webview 会抛异常，这时候就别再往它上面 load_url。
+    """
+    w = _REVIEW_WIN.get("w")
+    if w is None or not _REVIEW_WIN.get("alive"):
+        return False
+    try:
+        w.evaluate_js("1")
+        return True
+    except Exception:
+        _REVIEW_WIN["w"] = None
+        _REVIEW_WIN["alive"] = False
+        return False
+
+
+def _notify_main(msg: str) -> None:
+    """在主界面弹一条提示（工作台刷新导致未保存修改丢失时告知用户）。"""
+    try:
+        from .gui import get_window
+        mw = get_window()
+        if mw is not None:
+            mw.evaluate_js(
+                "window.toast && window.toast(%s, 'warn')" % json.dumps(msg, ensure_ascii=False))
+    except Exception:
+        pass
 
 
 def _window():
@@ -564,16 +595,46 @@ def _window():
 
 def open_review(video_path: str, sub_path: str = "",
                 sub_paths: Optional[List[str]] = None) -> bool:
-    """在独立窗口里打开校对工作台。sub_paths 为该视频的全部语种字幕。"""
+    """打开校对工作台。sub_paths 为该视频的全部语种字幕。
+
+    关键点：**复用同一个工作台窗口**。旧实现每次点击都 create_window，
+    点几次就堆几个窗口；更糟的是 _INIT 是模块级单例，后开的窗口会把
+    前面窗口的会话数据覆盖掉，两个窗口互相串字幕。现在改为：
+      更新 _INIT -> 让已有窗口重新加载页面 -> 前端 boot() 自己取新会话。
+    只有窗口确实已关闭时才新建，避免窗口泄漏。
+    """
     if not os.path.isfile(REVIEW_HTML):
         return False
     prepare(video_path, sub_path, sub_paths)
 
     import webview
+    title = "字幕校对 · " + os.path.basename(video_path or "未选择视频")
+    url = versioned_url(REVIEW_HTML)
+
+    if _review_window_alive():
+        w = _REVIEW_WIN["w"]
+        try:
+            dirty = bool(w.evaluate_js("!!(window.S && window.S.dirty)"))
+        except Exception:
+            dirty = False
+        try:
+            w.set_title(title)
+            w.load_url(url)          # 重新加载 -> pywebviewready -> boot() 取新 _INIT
+            for act in ("restore", "show", "focus"):
+                try: getattr(w, act)()
+                except Exception: pass
+            if dirty:
+                _notify_main("工作台已切换到新字幕；上一份未保存的修改未写入文件")
+            return True
+        except Exception:
+            # 复用失败（窗口恰好被关掉等）：清掉引用，走新建分支
+            _REVIEW_WIN["w"] = None
+            _REVIEW_WIN["alive"] = False
+
     api = ReviewApi()
     w = webview.create_window(
-        "字幕校对 · " + os.path.basename(video_path),
-        versioned_url(REVIEW_HTML),
+        title,
+        url,
         js_api=api,
         width=1360,
         height=880,
@@ -581,5 +642,10 @@ def open_review(video_path: str, sub_path: str = "",
         background_color="#eef1f6",
         text_select=True,   # 校对要能选中文本
     )
+    # 用户手动关掉工作台后要清引用，否则下次点击会往死窗口上 load_url
+    try:
+        w.events.closed += lambda *_: set_review_window(None)
+    except Exception:
+        pass
     set_review_window(w)
     return True
