@@ -44,9 +44,18 @@ body{
 .brand small{font-weight:400;color:var(--ink3);font-size:12px;margin-left:8px;letter-spacing:0}
 .top-right{margin-left:auto;display:flex;gap:8px;align-items:center}
 .hint{font-size:11.5px;color:var(--ink3);display:flex;align-items:center;gap:5px}
+.hint.env-warn{color:var(--err);background:var(--err-soft);border:1px solid #f5d4d5;
+  border-radius:8px;padding:3px 8px;font-weight:600;cursor:help;max-width:260px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint.env-warn.warn{color:var(--warn);background:var(--warn-soft);border-color:#f0d9a8}
+.badge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 3px;
+  border-radius:8px;background:var(--err);color:#fff;font-size:10px;font-weight:700;
+  line-height:15px;text-align:center;box-shadow:0 1px 3px rgba(224,57,62,.35);
+  pointer-events:none}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex-shrink:0}
 .dot.gpu{background:var(--ok)}
 .dot.cpu{background:var(--warn)}
+.dot.bad{background:var(--err)}
 
 /* ---------- 卡片 ---------- */
 .card{
@@ -107,7 +116,7 @@ button.ghost:hover{background:#f1f4f9;color:var(--ink)}
 button.danger{color:var(--err);border-color:#f5d4d5}
 button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
 button svg{width:13px;height:13px;vertical-align:-2px;margin-right:5px}
-button.icon-only{padding:6px 8px}
+button.icon-only{position:relative;padding:6px 8px}
 button.icon-only svg{margin:0}
 
 /* ---------- 拖放区 ---------- */
@@ -388,7 +397,8 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
     </div>
     <div class="top-right">
       <div class="hint" id="envHint"><span class="dot" id="envDot"></span><span id="envTxt">检测环境…</span></div>
-      <button class="ghost icon-only" id="btnToggleLog" title="显示/隐藏处理日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+      <div class="hint env-warn" id="envWarn" style="display:none"></div>
+      <button class="ghost icon-only" id="btnToggleLog" title="显示/隐藏处理日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="badge" id="logBadge" style="display:none"></span></button>
     </div>
   </div>
 
@@ -842,10 +852,14 @@ const S = {
 };
 
 let seq = 0;          // 拖拽排序用的稳定 id
+let envOk = true;     // 缺 ffmpeg 等硬性环境缺失时置 false，禁用「开始生成」
 
 // ---------- 处理日志 ----------
 const LOG_MAX = 2000;          // 上限，避免长时间运行后内存膨胀
 const logState = { items: [] };
+// 面板收起期间的错误条数。独立计数而不是数 logState.items：
+// 后者会被 LOG_MAX 截断，错误滚出上限后计数会莫名其妙地回落。
+let errBadge = 0;
 
 // 日志面板很窄，长文件名/长路径会把每一行都折成好几行，反而看不清。
 // 做法：
@@ -908,6 +922,27 @@ function logLine(msg, level='info', title='') {
   $('#logCnt').textContent = label;
 
   if ($('#logAuto').checked) box.scrollTop = box.scrollHeight;
+
+  // 日志面板收起时，把新错误挂到按钮角标上——否则错误全被藏起来，
+  // 用户只能靠任务失败时的那一条 toast 猜发生了什么。
+  if (level === 'err') {
+    const card = $('#logCard');
+    if (card && card.style.display === 'none') {
+      errBadge++;
+      updateLogBadge();
+    }
+  }
+}
+
+function updateLogBadge() {
+  const el = $('#logBadge');
+  if (!el) return;
+  el.textContent = errBadge > 99 ? '99+' : String(errBadge);
+  el.style.display = errBadge ? '' : 'none';
+  const btn = $('#btnToggleLog');
+  if (btn && $('#logCard').style.display === 'none') {
+    btn.title = errBadge ? `显示处理日志（${errBadge} 条新错误）` : '显示处理日志';
+  }
 }
 
 function clearLog() {
@@ -915,6 +950,8 @@ function clearLog() {
   box.innerHTML = '<div class="lg-empty">尚未开始处理<br>点击右下角「开始生成」后，这里会显示详细过程</div>';
   logState.items = [];
   $('#logCnt').textContent = '暂无';
+  errBadge = 0;
+  updateLogBadge();
 }
 
 async function copyLog() {
@@ -946,11 +983,40 @@ function toggleLog(force) {
   card.style.display = hidden ? 'none' : '';
   const btn = $('#btnToggleLog');
   btn.style.color = hidden ? 'var(--ink3)' : 'var(--brand)';
-  btn.title = hidden ? '显示处理日志' : '隐藏处理日志';
+  if (hidden) {
+    btn.title = errBadge ? `显示处理日志（${errBadge} 条新错误）` : '显示处理日志';
+  } else {
+    btn.title = '隐藏处理日志';
+    errBadge = 0;      // 展开即已读
+    updateLogBadge();
+  }
   try { localStorage.setItem('subgen_log_hidden', hidden ? '1' : '0'); } catch (e) {}
 }
 
 // ---------- 提示 ----------
+// 顶栏常驻环境警示：danger=true 表示硬缺失（缺 ffmpeg，开始按钮禁用）；
+// false 表示检测本身失败（黄条提示，仍允许尝试启动）。
+function showEnvWarn(text, title, danger) {
+  const el = $('#envWarn');
+  if (!el) return;
+  el.textContent = text;
+  el.title = title || '';
+  el.className = 'hint env-warn' + (danger ? '' : ' warn');
+  el.style.display = '';
+}
+
+// 环境探测可能触发 GPU 初始化而长时间阻塞：超时按「检测失败」处理，
+// 不让顶栏永远卡在「检测环境…」，也不阻塞启动。
+function withTimeout(p, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`检测超过 ${ms / 1000} 秒`)), ms);
+    Promise.resolve(p).then(
+      v => { clearTimeout(t); resolve(v); },
+      e => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+
 function toast(msg, kind='') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
@@ -1107,7 +1173,8 @@ function updateRunBtn() {
   // 失败文件也计入可运行集合：「开始生成」应能把失败的任务重跑一遍，
   // 否则队列里只剩失败文件时按钮是灰的，用户只能删掉重新添加。
   const has = S.queue.some(f => f.status !== 'done');
-  $('#btnRun').disabled = S.running || !has;
+  $('#btnRun').disabled = S.running || !has || !envOk;
+  $('#btnRun').title = envOk ? '' : '未检测到 ffmpeg，无法处理视频';
 }
 
 // ---------- 添加文件 ----------
@@ -2006,6 +2073,20 @@ window.onJobDone = function (r) {
     $('#btnOpenOut').style.display = '';
     if (r.has_preview) $('#btnPreview').style.display = '';
   }
+  // 窗口不在前台才闪任务栏；主动停止不闪（用户自己就在看着）。
+  // 闪烁是纯提醒，失败静默——不能因为它影响任务收尾。
+  const away = document.visibilityState !== 'visible' || !document.hasFocus();
+  if (!r.cancelled && away && window.pywebview && window.pywebview.api
+      && window.pywebview.api.flash_taskbar) {
+    window.pywebview.api.flash_taskbar().then(res => {
+      // 提醒没生效不打扰用户，但要在日志里留痕，便于事后判断
+      if (res && res.ok === false) {
+        logLine('任务栏提醒未生效：' + (res.reason || '未知原因'), 'warn');
+      }
+    }).catch(err => {
+      logLine('任务栏提醒调用失败：' + err, 'warn');
+    });
+  }
   updateRunBtn();
   renderQueue();
 };
@@ -2332,17 +2413,44 @@ async function boot() {
   // 常驻运行而不是只在任务期间，这样"准备模型"这类早期事件也不会丢
   startPolling();
 
-  // 环境信息 + 恢复设置
+  // 环境信息（独立 try：探测失败/超时不能连带跳过下面的设置恢复）
+  let envLoaded = false;
   try {
-    const env = await window.pywebview.api.get_env();
+    const env = await withTimeout(window.pywebview.api.get_env(), 8000);
     if (env) {
-      const gpu = env.gpu_name || (env.device === 'cuda' ? 'GPU' : 'CPU');
-      $('#envTxt').textContent = (env.device === 'cuda' ? 'GPU · ' : 'CPU · ') + gpu + ' · 就绪';
-      $('#envDot').className = 'dot ' + (env.device === 'cuda' ? 'gpu' : 'cpu');
+      envLoaded = true;
+      const dev = (env.device === 'cuda' ? 'GPU · ' : 'CPU · ')
+        + (env.gpu_name || (env.device === 'cuda' ? 'GPU' : 'CPU'));
       if (env.ffmpeg === false) {
-        toast('未检测到 ffmpeg，无法处理视频', 'err');
+        // 硬缺失：按钮禁用 + 常驻红条，代替一闪而过的 toast
+        envOk = false;
+        $('#envTxt').textContent = dev + ' · 未就绪';
+        $('#envDot').className = 'dot bad';
+        showEnvWarn('缺少 ffmpeg',
+          env.error || '未检测到 ffmpeg，无法处理视频', true);
+      } else if (env.ok === false) {
+        // 检测本身失败 ≠ 缺件：不误报，只提示并允许启动
+        $('#envTxt').textContent = '环境未确认';
+        $('#envDot').className = 'dot cpu';
+        showEnvWarn('环境检测失败',
+          '环境检测失败：' + (env.error || '未知原因') + '（仍可尝试启动）', false);
+      } else {
+        $('#envTxt').textContent = dev + ' · 就绪';
+        $('#envDot').className = 'dot ' + (env.device === 'cuda' ? 'gpu' : 'cpu');
       }
+      updateRunBtn();
     }
+  } catch (e) {
+    // 环境还没读到就进 catch，说明检测本身失败了；按钮不拦，只提示。
+    if (!envLoaded) {
+      $('#envTxt').textContent = '环境未确认';
+      $('#envDot').className = 'dot cpu';
+      showEnvWarn('环境检测失败', '无法读取环境信息（' + e + '），仍可尝试启动', false);
+    }
+  }
+
+  // 服务商下拉 + 上次设置（独立 try：环境探测失败也必须照常恢复）
+  try {
     // 先把服务商下拉填好，再恢复设置 ——
     // 顺序反了的话给 <select> 设值会失败（选项还不存在）
     await loadProviders();
@@ -2355,7 +2463,6 @@ async function boot() {
       syncVisibility();
     }
   } catch (e) {
-    $('#envTxt').textContent = '就绪';
     syncVisibility();
   }
 }

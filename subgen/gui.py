@@ -92,12 +92,21 @@ class GuiApi:
     # ---------------------------------------------------------- 环境
 
     def get_env(self) -> Dict[str, Any]:
-        """给界面顶部显示的环境信息。"""
-        out: Dict[str, Any] = {"ffmpeg": True, "device": "cpu", "gpu_name": ""}
+        """给界面顶部显示的环境信息。
+
+        ok=False 表示「检测本身失败」，与「确实缺 ffmpeg」是两回事：
+        检测不出来时前端只给提示、仍允许启动，不能误报成环境缺件。
+        """
+        out: Dict[str, Any] = {"ok": True, "ffmpeg": True, "device": "cpu", "gpu_name": ""}
         try:
             FFmpeg()
-        except FFmpegNotFound:
+        except FFmpegNotFound as e:
+            # 异常自带安装指引（winget / gyan.dev），留给前端展示
             out["ffmpeg"] = False
+            out["error"] = str(e)
+        except Exception as e:
+            out["ok"] = False
+            out["error"] = "%s: %s" % (type(e).__name__, e)
         try:
             info = gpu_summary()
             if info.get("count", 0) > 0:
@@ -108,6 +117,60 @@ class GuiApi:
             pass
         out["version"] = __import__("subgen", fromlist=["__version__"]).__version__
         return out
+
+    # ---------------------------------------------------------- 提醒
+
+    def flash_taskbar(self) -> Dict[str, Any]:
+        """任务结束时闪烁任务栏按钮（前端只在窗口不在前台时调用）。
+
+        非 Windows、找不到窗口或调用失败都静默降级：提醒是锦上添花，
+        不能因为闪烁失败影响任务收尾。
+        """
+        if sys.platform != "win32":
+            return {"ok": False, "reason": "not-windows"}
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            u = ctypes.windll.user32
+
+            class FLASHWINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wt.UINT),
+                    ("hwnd", wt.HWND),
+                    ("dwFlags", wt.DWORD),
+                    ("uCount", wt.UINT),
+                    ("dwTimeout", wt.DWORD),
+                ]
+
+            hit: List[int] = []
+
+            # 按标题找窗口：pywebview 不暴露 HWND，与 gui_main._raise_window 同路数
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+            def _cb(hwnd, _lparam):
+                n = u.GetWindowTextLengthW(hwnd)
+                if n:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(hwnd, buf, n + 1)
+                    if "subgen" in buf.value.lower():
+                        hit.append(hwnd)
+                        return False
+                return True
+
+            u.EnumWindows(_cb, 0)
+            if not hit:
+                self._log_error("flash_taskbar: 未找到标题含 subgen 的窗口")
+                return {"ok": False, "reason": "window-not-found"}
+            # FLASHW_ALL | FLASHW_TIMERNOFG：一直闪到窗口被切到前台
+            info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hit[0],
+                              0x00000003 | 0x0000000C, 5, 0)
+            if not u.FlashWindowEx(ctypes.byref(info)):
+                self._log_error(f"flash_taskbar: FlashWindowEx 失败 hwnd={hit[0]}")
+                return {"ok": False, "reason": "flash-failed"}
+            return {"ok": True}
+        except Exception as e:
+            self._log_error(f"flash_taskbar: {type(e).__name__}: {e}")
+            return {"ok": False, "reason": "%s: %s" % (type(e).__name__, e)}
 
     # ---------------------------------------------------------- 文件
 
