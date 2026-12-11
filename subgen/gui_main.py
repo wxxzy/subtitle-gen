@@ -14,7 +14,9 @@ import threading
 import time
 import traceback
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from .paths import app_dir as _app_dir
+
+APP_DIR = _app_dir()
 HTML_FILE = os.path.join(APP_DIR, "webui", "index.html")
 LOG_FILE = os.path.join(APP_DIR, "out", "gui_start.log")
 

@@ -59,6 +59,16 @@ def _which(name: str) -> Optional[str]:
       - Windows 用 scoop/winget 装了但没重开终端
       - macOS 用 Homebrew 装了但 shell 是旧会话
     """
+    # 打包版把 ffmpeg 放在 exe 同级的 bin/ 里，优先用它 —— 用户机器不必装 ffmpeg。
+    # 源码运行也兼容：项目根目录若放了 bin/ffmpeg.exe 同样生效。
+    try:
+        from .paths import bin_dir as _bin_dir
+        bundled = os.path.join(_bin_dir(), name + (".exe" if sys.platform == "win32" else ""))
+        if os.path.isfile(bundled):
+            return bundled
+    except Exception:
+        pass
+
     p = shutil.which(name)
     if p:
         return p

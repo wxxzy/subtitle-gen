@@ -48,7 +48,9 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "track_styles": [],
 }
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from .paths import app_dir as _app_dir
+
+APP_DIR = _app_dir()
 REVIEW_HTML = os.path.join(APP_DIR, "webui", "review.html")
 
 # 复用主界面的版本号工具：WebView2 会强缓存旧页面，

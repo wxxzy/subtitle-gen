@@ -29,7 +29,9 @@ from .reporter import CallbackReporter, Cancelled, Progress
 from .tasks import RunOptions, run_one
 from .translator import make_translator, norm_lang, TranslateOptions
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from .paths import app_dir as _app_dir
+
+APP_DIR = _app_dir()
 MODEL_DIR = os.path.join(APP_DIR, "models")
 SETTINGS_FILE = os.path.join(APP_DIR, ".gui_settings.json")
 
