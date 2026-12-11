@@ -949,8 +949,17 @@ function defaultTrackStyle(i){
           color:TRACK_PALETTE[(i+1) % TRACK_PALETTE.length],
           font_size:0, bold:false};
 }
+// 只有「双语字幕文件」里的多行才是 原文+译文。
+// 单语 SRT 里的换行只是排版折行（如 "We can have dinner at seven\no'clock."），
+// 早期一律拆成原文/译文两轨，烧出来就多出一轨、把真正的译文挤得很远。
+function primaryIsBilingual(){
+  const p = (S.tracks || []).find(t => t && t.primary);
+  const key = String((p && (p.key || p.path)) || '').toLowerCase();
+  return key.indexOf('bilingual') >= 0;
+}
 function splitCueText(text){
   const parts = String(text || '').split('\n');
+  if (!primaryIsBilingual()) return {src: parts.join('\n'), trans: ''};
   return {src: parts[0] || '', trans: parts.slice(1).join('\n')};
 }
 function cueTextAt(cues, t){
