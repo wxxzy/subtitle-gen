@@ -574,6 +574,7 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
         <div class="sp-ft">
           <button id="stReset">恢复默认</button>
           <button id="stSave">保存样式</button>
+          <button id="stOpenOut" style="display:none">打开输出目录</button>
           <button class="primary" id="stRender">按此样式合成视频</button>
         </div>
         <div class="sp-hint" id="stHint">改动即时显示在播放器里；合成会按同样样式生成 MP4（输出到视频同目录）。</div>
@@ -1510,10 +1511,43 @@ function bindStyleUI(){
     } catch(e){ toast('保存失败：' + e, 'err'); }
   };
 
+  // 合成进度：后端 render_video 跑在 pywebview 的 API 线程，JS 侧可以
+  // 同时轮询 render_progress。取不到 percent 时退化为显示已用时。
+  let renderPoll = null;
+  let renderOut = '';
+  const stopRenderPoll = () => { if (renderPoll){ clearInterval(renderPoll); renderPoll = null; } };
+  const startRenderPoll = () => {
+    stopRenderPoll();
+    renderPoll = setInterval(async () => {
+      try {
+        const p = await window.pywebview.api.render_progress();
+        if (!p || !p.running) return;
+        const stage = p.stage || '合成中';
+        const elapsed = Math.round(p.elapsed || 0);
+        let line = stage;
+        if (p.percent != null) line += ' ' + Math.round(p.percent) + '%';
+        line += ' · 已用 ' + elapsed + 's';
+        if (p.speed) line += ' · ' + p.speed;
+        if (p.percent == null) line += '（真实进度不可用）';
+        $('#stHint').textContent = line;
+      } catch (e) { /* 轮询失败不影响合成本身 */ }
+    }, 500);
+  };
+
+  $('#stOpenOut').onclick = async () => {
+    if (!renderOut){ toast('还没有可打开的输出文件', 'warn'); return; }
+    try {
+      const r = await window.pywebview.api.reveal_strict(renderOut);
+      if (!r || !r.ok) toast((r && r.error) || '打开失败', 'err');
+    } catch (e){ toast('打开失败：' + e, 'err'); }
+  };
+
   $('#stRender').onclick = async () => {
     const btn = $('#stRender'), hint = $('#stHint');
     btn.disabled = true; btn.textContent = '合成中…';
-    hint.textContent = '正在生成 ASS 并用 FFmpeg 烧录，请稍候…';
+    hint.textContent = '正在生成 ASS 并烧录，请稍候…';
+    $('#stOpenOut').style.display = 'none';
+    startRenderPoll();
     try {
       S.style = collectStyle();
       const tracks = buildRenderTracks(S.style);
@@ -1528,6 +1562,8 @@ function bindStyleUI(){
         hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨 · ' + fmt + enc + sz
                          + '：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
+        renderOut = r.path || '';
+        $('#stOpenOut').style.display = renderOut ? '' : 'none';
         toast('合成完成' + enc, 'ok');
       } else {
         hint.textContent = '合成失败：' + ((r && r.error) || '未知错误');
@@ -1537,6 +1573,7 @@ function bindStyleUI(){
       hint.textContent = '合成失败：' + e;
       toast('合成失败：' + e, 'err');
     }
+    stopRenderPoll();
     btn.disabled = false; btn.textContent = '按此样式合成视频';
   };
 }

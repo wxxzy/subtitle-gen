@@ -71,6 +71,26 @@ _REVIEW_FLAGS: Dict[str, Any] = {
 }
 _FLAGS_LOCK = threading.Lock()
 
+# 合成视频的真实进度：audio.burn 通过回调写这里，review.html 每 500ms 轮询。
+# percent=None 表示总时长未知，前端退化为显示已用时。
+_RENDER_STATE: Dict[str, Any] = {
+    "running": False,
+    "stage": "",
+    "percent": None,
+    "elapsed": 0.0,
+    "speed": "",
+    "started_at": 0.0,
+    "output": "",
+    "encoder": "",
+    "error": "",
+}
+_RENDER_LOCK = threading.Lock()
+
+
+def _render_update(**kw: Any) -> None:
+    with _RENDER_LOCK:
+        _RENDER_STATE.update(kw)
+
 
 def _media_type(path: str) -> str:
     ext = os.path.splitext(path)[1].lower()
@@ -422,6 +442,14 @@ class ReviewApi:
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
+    def render_progress(self) -> Dict[str, Any]:
+        """合成进度快照。percent 为 None 时前端显示已用时（真实进度不可用）。"""
+        with _RENDER_LOCK:
+            s = dict(_RENDER_STATE)
+        if s.get("running") and s.get("started_at"):
+            s["elapsed"] = max(0.0, time.time() - s["started_at"])
+        return s
+
     def render_video(self, style: Dict[str, Any], cues: List[Dict[str, Any]],
                      out_path: str = "",
                      tracks: Optional[List[Dict[str, Any]]] = None,
@@ -441,6 +469,11 @@ class ReviewApi:
             from .formats import to_ass, to_ass_tracks
             from .segmenter import Cue
 
+            start = time.time()
+            _render_update(running=True, stage="生成字幕", percent=None,
+                           elapsed=0.0, speed="", started_at=start,
+                           output="", encoder="", error="")
+
             # 防呆：前端曾把 tracks 当成第 3 个参数传进来（历史调用顺序），
             # 结果被当成输出路径交给 FFmpeg，直接 TypeError -> "合成失败"。
             # 这里做一次归一化，两种调用顺序都不会再炸。
@@ -450,6 +483,7 @@ class ReviewApi:
             with _INIT_LOCK:
                 video = _INIT.get("videoPath", "")
             if not video or not os.path.isfile(video):
+                _render_update(running=False, error="找不到视频文件")
                 return {"ok": False, "error": "找不到视频文件"}
 
             cfg = style or {}
@@ -496,6 +530,7 @@ class ReviewApi:
                         trans_lines=[x for x in trans if x.strip()],
                     ))
                 if not items:
+                    _render_update(running=False, error="没有字幕内容可合成")
                     return {"ok": False, "error": "没有字幕内容可合成"}
                 content = to_ass(items, width=w, height=h, style=cfg)
                 n_tracks = 1
@@ -508,8 +543,21 @@ class ReviewApi:
             if max_height is None:
                 max_height = int(cfg.get("render_max_height") or 0)
             use_codec = (codec or cfg.get("render_codec") or "h264").lower()
+            _render_update(stage="烧录编码", percent=None)
+
+            def _progress(info: Dict[str, Any]) -> None:
+                _render_update(percent=info.get("percent"),
+                               stage=info.get("stage") or "烧录编码",
+                               elapsed=time.time() - start,
+                               speed=info.get("speed") or "",
+                               encoder=info.get("encoder") or "")
+
             ff.burn(video, ass_path, out, max_height=int(max_height or 0),
-                    codec=use_codec)
+                    codec=use_codec, progress_cb=_progress)
+            _render_update(running=False, stage="完成", percent=100.0,
+                           elapsed=time.time() - start, speed="",
+                           output=os.path.abspath(out),
+                           encoder=getattr(ff, "last_encoder", ""), error="")
             return {
                 "ok": True,
                 "path": os.path.abspath(out),
@@ -521,7 +569,9 @@ class ReviewApi:
                 "size": getattr(ff, "out_size", (0, 0)),
             }
         except Exception as e:
-            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            msg = f"{type(e).__name__}: {e}"
+            _render_update(running=False, error=msg)
+            return {"ok": False, "error": msg}
 
     def reveal(self, path: str) -> Dict[str, Any]:
         """在资源管理器中定位文件。"""
@@ -536,6 +586,23 @@ class ReviewApi:
                 os.startfile(d)  # noqa: S606
                 return {"ok": True}
             return {"ok": False, "error": "路径不存在"}
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+    def reveal_strict(self, path: str) -> Dict[str, Any]:
+        """打开输出目录并选中文件；文件不存在时明确报错。
+
+        现有 reveal 在文件缺失但父目录存在时会静默打开目录并返回成功，
+        合成结果的「打开输出目录」不能这样——会让用户以为文件还在。
+        """
+        try:
+            p = os.path.abspath(path)
+            if not os.path.isfile(p):
+                return {"ok": False, "error": "输出文件不存在（可能已被移动或删除）"}
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", p])
+            return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
