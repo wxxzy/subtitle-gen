@@ -212,9 +212,18 @@ button.icon-only svg{margin:0}
 /* ---------------- 右侧字幕编辑 ---------------- */
 .right{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--card)}
 .r-head{
-  display:flex;align-items:center;gap:9px;padding:10px 16px;border-bottom:1px solid var(--line);
-  flex-shrink:0;flex-wrap:wrap;
+  display:flex;flex-direction:column;align-items:stretch;gap:8px;
+  padding:10px 16px;border-bottom:1px solid var(--line);flex-shrink:0;
 }
+.rh-main{display:flex;align-items:center;gap:9px;min-width:0}
+.rh-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.rh-acts .filter{margin-left:0}
+.cue-search{
+  flex:1;min-width:120px;max-width:240px;border:1px solid var(--line);
+  border-radius:8px;padding:4px 10px;font-family:inherit;font-size:12.5px;
+  color:var(--ink);background:#fff;
+}
+.cue-search:focus{outline:none;border-color:#9dbaf5;box-shadow:0 0 0 3px rgba(59,110,245,.12)}
 .r-head h3{font-size:13.5px;font-weight:700}
 .stat{font-size:11.5px;color:var(--ink3)}
 .edit-chip{
@@ -496,13 +505,19 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
     <!-- 右：字幕列表 -->
     <div class="right">
       <div class="r-head">
-        <h3>字幕</h3>
-        <span class="stat" id="stat">未载入</span>
-        <span class="edit-chip" id="editTrackName" title="当前正在逐句编辑的字幕轨">主字幕</span>
-        <button class="ghost" id="btnToggleStyle" title="设置字幕样式、位置并合成视频" style="margin-left:auto">样式与合成</button>
-        <div class="filter" id="filterAll">
-          <button data-f="all" class="on">全部</button>
-          <button data-f="edited">已改</button>
+        <div class="rh-main">
+          <h3>字幕</h3>
+          <span class="stat" id="stat">未载入</span>
+          <span class="edit-chip" id="editTrackName" title="当前正在逐句编辑的字幕轨">主字幕</span>
+        </div>
+        <div class="rh-acts">
+          <div class="filter" id="filterAll">
+            <button data-f="all" class="on">全部</button>
+            <button data-f="edited">已改</button>
+          </div>
+          <input class="cue-search" id="cueSearch" placeholder="搜索字幕…" title="Ctrl+F 聚焦；Esc 清空">
+          <button class="ghost" id="btnFix" title="按「错误词=正确词」批量替换当前编辑轨，可 Ctrl+Z 整体撤销">批量纠错</button>
+          <button class="ghost" id="btnToggleStyle" title="设置字幕样式、位置并合成视频">样式与合成</button>
         </div>
       </div>
       <!-- 字幕轨：多个语种同时叠加。每条轨可单独开关/定位/配色 -->
@@ -680,6 +695,7 @@ const S = {
   cur: -1,           // 当前句下标
   dirty: false,
   filter: 'all',
+  search: '',        // 字幕搜索（包含匹配、大小写不敏感）
   speedIdx: 0,
   hasVideo: false,
   style: null,       // 字幕样式（与后端 DEFAULT_STYLE 同结构）
@@ -865,9 +881,12 @@ function setPlayIcon(playing){
 // ---------- 字幕渲染 ----------
 function renderCues(){
   const box = $('#cueBox');
-  const list = S.filter === 'edited'
-    ? S.cues.filter(c => c.text !== c.orig)
-    : S.cues;
+  const q = (S.search || '').trim().toLowerCase();
+  const list = S.cues.filter(c => {
+    if (S.filter === 'edited' && c.text === c.orig) return false;
+    if (q && String(c.text || '').toLowerCase().indexOf(q) < 0) return false;
+    return true;
+  });
 
   if (!S.cues.length){
     box.innerHTML = `<div class="empty">
@@ -877,8 +896,9 @@ function renderCues(){
     return;
   }
   if (!list.length){
-    box.innerHTML = `<div class="empty"><p>没有符合条件的字幕</p>
-      <div class="sub">切回「全部」查看</div></div>`;
+    const why = q ? `没有匹配「${escapeHtml(S.search)}」的字幕` : '没有符合条件的字幕';
+    const sub = q ? '清空搜索或切回「全部」' : '切回「全部」查看';
+    box.innerHTML = `<div class="empty"><p>${why}</p><div class="sub">${sub}</div></div>`;
     updateStat();
     return;
   }
@@ -977,6 +997,13 @@ function updateStat(){
   if (!S.cues.length){ $('#stat').textContent = '未载入'; return; }
   let s = `共 ${S.cues.length} 句`;
   if (edited) s += ` · <span style="color:var(--warn);font-weight:600">${edited} 处已改</span>`;
+  const q = (S.search || '').trim().toLowerCase();
+  if (q){
+    const n = S.cues.filter(c =>
+      (S.filter !== 'edited' || c.text !== c.orig)
+      && String(c.text || '').toLowerCase().indexOf(q) >= 0).length;
+    s += ` · 匹配 <b>${n}</b> 句`;
+  }
   if (S.dirty) s += ' · <span style="color:var(--err)">未保存</span>';
   $('#stat').innerHTML = s;
 }
@@ -1635,6 +1662,31 @@ function bindUI(){
     };
   });
 
+  // 搜索：实时过滤当前编辑轨，Esc 清空并退出
+  const searchEl = $('#cueSearch');
+  searchEl.addEventListener('input', () => {
+    S.search = searchEl.value || '';
+    renderCues();
+  });
+  searchEl.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape'){
+      e.preventDefault(); e.stopPropagation();
+      searchEl.value = ''; S.search = ''; renderCues(); searchEl.blur();
+    }
+  });
+
+  // 批量纠错入口（对话框早已存在，之前没有任何按钮能打开它）
+  $('#btnFix').onclick = () => {
+    $('#fixText').value = '';
+    $('#fixMask').classList.add('on');
+    $('#fixText').focus();
+  };
+  $('#fixCancel').onclick = () => $('#fixMask').classList.remove('on');
+  $('#fixMask').onclick = (e) => {
+    if (e.target.id === 'fixMask') $('#fixMask').classList.remove('on');
+  };
+  $('#fixApply').onclick = applyFixups;
+
   // 载入字幕
   $('#btnLoadSub').onclick = async () => {
     const r = await window.pywebview.api.pick_subtitle();
@@ -1648,8 +1700,19 @@ function bindUI(){
   // 快捷键
   document.addEventListener('keydown', (e) => {
     if (e.ctrlKey && e.key.toLowerCase() === 's'){ e.preventDefault(); saveNow(); return; }
-    const inEdit = document.activeElement && document.activeElement.classList
-                   && document.activeElement.classList.contains('c-text');
+    if (e.ctrlKey && e.key.toLowerCase() === 'f'){
+      e.preventDefault(); $('#cueSearch').focus(); $('#cueSearch').select(); return;
+    }
+    if (e.key === 'Escape' && $('#fixMask').classList.contains('on')){
+      e.preventDefault(); $('#fixMask').classList.remove('on'); return;
+    }
+    const ae = document.activeElement;
+    // 输入类控件聚焦时屏蔽播放类快捷键（搜索框、样式输入、可编辑单元格）
+    const inEdit = !!(ae && (
+      (ae.classList && ae.classList.contains('c-text'))
+      || ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT'
+      || ae.isContentEditable
+    ));
     if (e.key === ' ' && !inEdit){
       e.preventDefault(); $('#btnPlay').click();
     } else if (e.key.toLowerCase() === 'r' && !inEdit){
@@ -1660,6 +1723,38 @@ function bindUI(){
       e.preventDefault(); if (S.cur > 0) jumpTo(S.cur-1, false);
     }
   });
+}
+
+// 批量纠错：每行「错误=正确」，对当前编辑轨整体替换。
+// 整次替换压入一步撤销栈，Ctrl+Z 可整体回退。
+function applyFixups(){
+  const raw = ($('#fixText').value || '').trim();
+  const pairs = [];
+  let bad = false;
+  raw.split(/\r?\n/).forEach(line => {
+    const s = line.trim();
+    if (!s) return;
+    const i = s.indexOf('=');
+    if (i <= 0 || i === s.length - 1){ bad = true; return; }
+    pairs.push([s.slice(0, i), s.slice(i + 1)]);
+  });
+  if (!pairs.length || bad){
+    toast('格式不对：每行一条「错误词=正确词」', 'err');
+    return;
+  }
+  const next = S.cues.map(c => {
+    let t = String(c.text || '');
+    pairs.forEach(([a, b]) => { if (a) t = t.split(a).join(b); });
+    return t;
+  });
+  const n = next.filter((t, i) => t !== S.cues[i].text).length;
+  if (!n){ toast('没有找到需要替换的内容', 'warn'); return; }
+  tlPushHist();
+  S.cues.forEach((c, i) => { c.text = next[i]; });
+  markDirty();
+  renderCues(); tlRender();
+  $('#fixMask').classList.remove('on');
+  toast(`已替换 ${n} 句`, 'ok');
 }
 
 async function saveNow(){
@@ -1805,6 +1900,9 @@ function applySubtitle(data, opt){
   S.cues = data.cues.map(c => ({...c, orig: c.text}));
   S.cur = S.cues.length ? 0 : -1;
   S.dirty = false;
+  // 换会话时清空搜索，避免旧关键词把新字幕整列表过滤成空
+  S.search = '';
+  if ($('#cueSearch')) $('#cueSearch').value = '';
   // 主轨与 S.cues 共用同一个数组，逐句编辑会同步反映到浮层/合成
   setPrimaryTrack(data);
   syncDirty();
@@ -2135,6 +2233,11 @@ function tlBind(){
 
   // 键盘撤销重做
   document.addEventListener('keydown', (e) => {
+    const ae = document.activeElement;
+    // 输入框/可编辑单元格里 Ctrl+Z 应交给原生文本撤销，不能拿去撤销字幕
+    if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT'
+               || ae.isContentEditable
+               || (ae.classList && ae.classList.contains('c-text')))) return;
     if (e.ctrlKey && e.key.toLowerCase() === 'z'){ e.preventDefault(); tlUndo(); }
     else if (e.ctrlKey && (e.key.toLowerCase() === 'y'
              || (e.shiftKey && e.key.toLowerCase() === 'z'))){ e.preventDefault(); tlRedo(); }
