@@ -295,12 +295,15 @@ class GuiApi:
     # ---------------------------------------------------------- 校对工作台
 
     def open_review(self, video_path: str = "", sub_path: str = "",
-                    sub_paths: Optional[List] = None) -> Dict[str, Any]:
+                    sub_paths: Optional[List] = None,
+                    force: bool = False) -> Dict[str, Any]:
         """打开字幕校对工作台（独立窗口）。
 
         不传参数时，若队列里已有文件就用第一个。
         工作台是**独立窗口且全局只开一个**：反复点击会复用并刷新同一个窗口，
         不会堆出多个窗口，也不会让多个窗口共用同一份会话数据而串字幕。
+        force=False 且工作台有未保存修改时返回 need_confirm，由前端确认后
+        带 force=True 重入；此时不会改写工作台会话。
         """
         try:
             from .review import open_review as _open
@@ -321,8 +324,10 @@ class GuiApi:
             pass
 
         try:
-            ok = _open(vp, sub_path, sub_paths)
-            if not ok:
+            r = _open(vp, sub_path, sub_paths, force=force)
+            if isinstance(r, dict):
+                return r
+            if not r:
                 return {"ok": False, "error": "工作台界面文件缺失"}
             return {"ok": True}
         except Exception as e:

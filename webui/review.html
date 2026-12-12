@@ -413,6 +413,9 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
   background:var(--err);border-radius:0 0 4px 4px;
 }
 
+button.danger{color:var(--err);border-color:#f5d4d5}
+button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
+
 </style>
 </head>
 <body>
@@ -644,6 +647,19 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
   </div>
 </div>
 
+<!-- 未保存关闭确认 -->
+<div class="dlg-mask" id="cgMask">
+  <div class="dlg" style="max-width:460px">
+    <div class="dlg-hd">有未保存的修改</div>
+    <div class="dlg-bd"><p id="cgMsg"></p></div>
+    <div class="dlg-ft">
+      <button class="primary" id="cgSave">保存并关闭</button>
+      <button class="danger" id="cgDiscard">放弃修改并关闭</button>
+      <button id="cgCancel">取消</button>
+    </div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 
 <script>
@@ -710,6 +726,38 @@ function setEditTrack(id){
   $('#editTrackName').textContent = t.label || '字幕';
   syncOverlay();             // 主轨浮层按自己的时间轴定位，不受编辑轨切换影响
   toast('正在编辑：' + (t.label || '字幕'), 'ok');
+}
+
+// ---------- 未保存修改同步 ----------
+// 后端 closing 回调与「切换会话」判据都读这个值；120ms 防抖聚合，
+// 避免逐字输入时每敲一下都跨一次线程。
+let dirtyTimer = null;
+let dirtySent = false;   // 后端当前收到的值
+function anyDirty(){
+  if (S.dirty) return true;
+  return (S.tracks || []).some(t => t && t._dirty);
+}
+function pushDirty(){
+  const api = window.pywebview && window.pywebview.api;
+  if (!api || !api.set_review_dirty) return;
+  const v = anyDirty();
+  dirtySent = v;
+  api.set_review_dirty(v).catch(() => {});
+}
+function syncDirty(){
+  const v = anyDirty();
+  clearTimeout(dirtyTimer);
+  // 变脏是边沿状态：立即同步（leading edge），否则连续输入期间/改完
+  // 立刻关窗时后端仍是 False，closing 会直接放行、静默丢改动。
+  if (v && !dirtySent) { pushDirty(); return; }
+  dirtyTimer = setTimeout(pushDirty, 120);
+}
+function markDirty(){
+  S.dirty = true;
+  const t = activeTrack();
+  if (t) t._dirty = true;
+  updateStat();
+  syncDirty();
 }
 const DEFAULT_STYLE = {
   font:'Microsoft YaHei', font_size:30, color:'#FFFFFF', bold:false,
@@ -878,7 +926,7 @@ function bindCueEvents(){
     el.addEventListener('input', () => {
       const i = +el.dataset.i;
       S.cues[i].text = el.textContent;
-      S.dirty = true;
+      markDirty();
       const row = el.closest('.cue');
       row.classList.toggle('edited', S.cues[i].text !== S.cues[i].orig);
       const flag = row.querySelector('.c-flag');
@@ -912,12 +960,12 @@ function bindCueEvents(){
       else if (act === 'setstart' && media){
         S.cues[i].start = media.currentTime;
         if (S.cues[i].end < S.cues[i].start) S.cues[i].end = S.cues[i].start + 0.5;
-        S.dirty = true; renderCues(); toast('开始时间已设为 '+fmtT(S.cues[i].start), 'ok');
+        markDirty(); renderCues(); toast('开始时间已设为 '+fmtT(S.cues[i].start), 'ok');
       }
       else if (act === 'setend' && media){
         S.cues[i].end = media.currentTime;
         if (S.cues[i].end < S.cues[i].start) S.cues[i].start = Math.max(0, S.cues[i].end - 0.5);
-        S.dirty = true; renderCues(); toast('结束时间已设为 '+fmtT(S.cues[i].end), 'ok');
+        markDirty(); renderCues(); toast('结束时间已设为 '+fmtT(S.cues[i].end), 'ok');
       }
     });
   });
@@ -1558,6 +1606,7 @@ function bindUI(){
 
   // 保存
   $('#btnSave').onclick = saveNow;
+  bindCloseGuard();
 
   // 快捷键
   document.addEventListener('keydown', (e) => {
@@ -1589,12 +1638,126 @@ async function saveNow(){
       S.dirty = false;
       if (tr) tr._dirty = false;
       S.cues.forEach(c => { c.orig = c.text; });
+      syncDirty();
       renderCues();
       toast('已保存到 ' + (r.path || target).split(/[\\/]/).pop(), 'ok');
     } else {
       toast('保存失败：' + ((r && r.error) || '未知错误'), 'err');
     }
   } catch (e){ toast('保存失败：' + e, 'err'); }
+}
+
+// ---------- 未保存关闭守门（后端 closing 触发） ----------
+function dirtyTracks(){
+  const cur = activeTrack();
+  return (S.tracks || []).filter(t => t && (t._dirty || (t === cur && S.dirty)));
+}
+
+// 保存挂起时不能把三按钮永久禁用：超时按失败处理，让弹层退回可操作状态。
+function saveTimeout(p, ms){
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`保存超过 ${ms / 1000}s 未响应`)), ms);
+    Promise.resolve(p).then(
+      v => { clearTimeout(t); resolve(v); },
+      e => { clearTimeout(t); reject(e); });
+  });
+}
+
+// 单轨保存：成功返回 true，并把该轨的「已改」标记清掉。
+function saveTrack(t){
+  const path = t.path || (t.primary ? S.subPath : '');
+  if (!path){
+    toast(`保存 ${t.label || '字幕'} 失败：不知道保存到哪`, 'err');
+    return Promise.resolve(false);
+  }
+  return saveTimeout(window.pywebview.api.save_subtitle(path, (t.cues || []).map(c => ({
+    start: c.start, end: c.end, text: c.text,
+  }))), 15000).then(r => {
+    if (r && r.ok){
+      t._dirty = false;
+      (t.cues || []).forEach(c => { c.orig = c.text; });
+      if (t === activeTrack()) S.dirty = false;
+      return true;
+    }
+    toast(`保存 ${t.label || '字幕'} 失败：` + ((r && r.error) || '未知错误'), 'err');
+    return false;
+  }).catch(e => {
+    toast(`保存 ${t.label || '字幕'} 失败：` + e, 'err');
+    return false;
+  });
+}
+
+window.showCloseGuard = function(){
+  const list = dirtyTracks();
+  $('#cgMsg').textContent = list.length
+    ? `有 ${list.length} 条字幕轨存在未保存的修改，关闭前要保存吗？`
+    : '有未保存的修改，关闭前要保存吗？';
+  $('#cgMask').classList.add('on');
+};
+
+let closeGuardBusy = false;
+function cgSetBusy(b){
+  ['#cgSave', '#cgDiscard', '#cgCancel'].forEach(s => {
+    const el = $(s); if (el) el.disabled = !!b;
+  });
+}
+async function closeGuardSave(){
+  if (closeGuardBusy) return;   // 连点会并发写同一文件，也避免重复 destroy
+  closeGuardBusy = true;
+  cgSetBusy(true);
+  try {
+    const list = dirtyTracks();
+    let fail = 0, saved = 0;
+    $('#cgMsg').textContent = '正在保存…';
+    for (const t of list){
+      if (await saveTrack(t)) saved++; else fail++;
+    }
+    syncDirty();
+    if (fail){
+      $('#cgMask').classList.remove('on');
+      toast(`有 ${fail} 条字幕轨保存失败，窗口保持打开`, 'err');
+      const api = window.pywebview && window.pywebview.api;
+      if (api && api.review_close_cancelled) api.review_close_cancelled().catch(() => {});
+      return;
+    }
+    if (saved){
+      // 保持弹层可见并禁用按钮：让用户知道正在关闭，而不是点了取消却没反应
+      $('#cgMsg').textContent = `已保存 ${saved} 条字幕轨，正在关闭…`;
+      await new Promise(r => setTimeout(r, 350));
+    }
+    updateStat();
+    const api = window.pywebview && window.pywebview.api;
+    if (api && api.force_close_review) {
+      const r = await api.force_close_review();
+      if (r && r.ok === false) {
+        $('#cgMask').classList.remove('on');
+        toast('关闭窗口失败：' + (r.error || '未知错误'), 'err');
+      }
+    } else {
+      $('#cgMask').classList.remove('on');
+    }
+  } finally {
+    closeGuardBusy = false;
+    cgSetBusy(false);
+  }
+}
+
+function bindCloseGuard(){
+  $('#cgSave').onclick = closeGuardSave;
+  $('#cgDiscard').onclick = async () => {
+    if (closeGuardBusy) return;   // 保存在途时不允许并发 destroy
+    $('#cgMask').classList.remove('on');
+    const api = window.pywebview && window.pywebview.api;
+    if (!api || !api.force_close_review) return;
+    const r = await api.force_close_review();
+    if (r && r.ok === false) toast('关闭窗口失败：' + (r.error || '未知错误'), 'err');
+  };
+  $('#cgCancel').onclick = () => {
+    if (closeGuardBusy) return;
+    $('#cgMask').classList.remove('on');
+    const api = window.pywebview && window.pywebview.api;
+    if (api && api.review_close_cancelled) api.review_close_cancelled().catch(() => {});
+  };
 }
 
 function applySubtitle(data, opt){
@@ -1607,6 +1770,7 @@ function applySubtitle(data, opt){
   S.dirty = false;
   // 主轨与 S.cues 共用同一个数组，逐句编辑会同步反映到浮层/合成
   setPrimaryTrack(data);
+  syncDirty();
   renderCues();
   // 若还没视频、且传入了视频信息，顺带载入（失败不阻断）
   if (!opt.skipVideo && data.videoPath && !S.hasVideo){
@@ -1792,7 +1956,7 @@ function restoreSnapshot(st){
     const t = S.tracks.find(x => x && x.id === st.trackId);
     if (t){ setEditTrack(t.id); $('#editTrackName').textContent = t.label || '字幕'; }
   }
-  S.cues = st.cues; S.cur = st.cur; S.dirty = true;
+  S.cues = st.cues; S.cur = st.cur; markDirty();
   renderCues(); tlRender(); tlUpdateInfo();
 }
 function tlPushHist(){
@@ -1871,7 +2035,7 @@ document.addEventListener('mouseup', () => {
   const el = document.querySelector(`#tlCues .tl-cue[data-i="${d.i}"]`);
   if (el) el.classList.remove('dragging');
   if (d.moved){
-    S.dirty = true;
+    markDirty();
     tlPushHist();
     tlRenderCues();
     renderCues();
@@ -1910,7 +2074,7 @@ function tlBind(){
     S.cues.splice(S.cur, 1,
       {start:c.start, end:t, text:t1, orig:t1, index:0},
       {start:t, end:c.end, text:t2, orig:t2, index:0});
-    S.dirty = true;
+    markDirty();
     tlRender(); renderCues();
     toast('已拆分为两句', 'ok');
   };
@@ -1927,7 +2091,7 @@ function tlBind(){
                     text:(a.text.trim() + b.text.trim()), orig:'', index:0};
     merged.orig = merged.text;
     S.cues.splice(S.cur, 2, merged);
-    S.dirty = true;
+    markDirty();
     tlRender(); renderCues();
     toast('已合并', 'ok');
   };

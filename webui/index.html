@@ -2294,6 +2294,9 @@ async function openStylePreview() {
     const r = await window.pywebview.api.open_review(f.path, subs[0] || '', subs);
     if (r && r.ok) {
       logLine(`已打开样式预览：${f.name} · ${subs.length} 条字幕轨`, 'ok');
+    } else if (r && r.need_confirm) {
+      // patch5b 会换成确认弹层；先避免误报成「打开失败」
+      toast('校对工作台有未保存的修改，请先在工作台里保存或关闭', 'warn');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
@@ -2382,6 +2385,9 @@ async function openReview() {
     if (r && r.ok) {
       logLine('已打开字幕校对工作台', 'ok');
       toast('校对工作台已打开（独立窗口）', 'ok');
+    } else if (r && r.need_confirm) {
+      // patch5b 会换成确认弹层；先避免误报成「打开失败」
+      toast('校对工作台有未保存的修改，请先在工作台里保存或关闭', 'warn');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
