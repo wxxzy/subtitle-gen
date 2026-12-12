@@ -16,6 +16,7 @@ import json
 import os
 import sys
 import threading
+import time
 from typing import Any, Dict, List, Optional, Tuple
 
 from .mediaserve import get_server
@@ -48,7 +49,9 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "track_styles": [],
 }
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from .paths import app_dir as _app_dir
+
+APP_DIR = _app_dir()
 REVIEW_HTML = os.path.join(APP_DIR, "webui", "review.html")
 
 # 复用主界面的版本号工具：WebView2 会强缓存旧页面，
@@ -58,6 +61,35 @@ from .gui_main import versioned_url  # noqa: E402
 # 传给工作台窗口的初始状态（窗口创建时前端会来取）
 _INIT: Dict[str, Any] = {}
 _INIT_LOCK = threading.Lock()
+
+# 工作台未保存保护：dirty 由前端防抖同步上来，closing 回调与切换会话都以它为准。
+# 放在模块级：open_review 与关闭回调都拿不到 ReviewApi 实例。
+_REVIEW_FLAGS: Dict[str, Any] = {
+    "dirty": False,
+    "force_closing": False,
+    "close_pending": False,
+}
+_FLAGS_LOCK = threading.Lock()
+
+# 合成视频的真实进度：audio.burn 通过回调写这里，review.html 每 500ms 轮询。
+# percent=None 表示总时长未知，前端退化为显示已用时。
+_RENDER_STATE: Dict[str, Any] = {
+    "running": False,
+    "stage": "",
+    "percent": None,
+    "elapsed": 0.0,
+    "speed": "",
+    "started_at": 0.0,
+    "output": "",
+    "encoder": "",
+    "error": "",
+}
+_RENDER_LOCK = threading.Lock()
+
+
+def _render_update(**kw: Any) -> None:
+    with _RENDER_LOCK:
+        _RENDER_STATE.update(kw)
 
 
 def _media_type(path: str) -> str:
@@ -142,6 +174,10 @@ def prepare(video_path: str, sub_path: str = "",
             "subPaths": ordered,
             "mediaType": _media_type(video_path),
         })
+    with _FLAGS_LOCK:
+        _REVIEW_FLAGS["dirty"] = False
+        _REVIEW_FLAGS["force_closing"] = False
+        _REVIEW_FLAGS["close_pending"] = False
     return dict(_INIT)
 
 
@@ -216,6 +252,38 @@ class ReviewApi:
         """前端启动时来取初始状态。"""
         with _INIT_LOCK:
             return dict(_INIT)
+
+    # ---------------------------------------------------------- 未保存保护
+    def set_review_dirty(self, dirty: bool) -> Dict[str, Any]:
+        """前端防抖（120ms）同步「是否有未保存修改」，供关窗/切换会话判据使用。"""
+        with _FLAGS_LOCK:
+            _REVIEW_FLAGS["dirty"] = bool(dirty)
+        return {"ok": True}
+
+    def review_close_cancelled(self) -> Dict[str, Any]:
+        """用户点了「取消」：复位守门，下次关闭还能再弹三选一。"""
+        with _FLAGS_LOCK:
+            _REVIEW_FLAGS["close_pending"] = False
+        return {"ok": True}
+
+    def force_close_review(self) -> Dict[str, Any]:
+        """保存完成或用户放弃后关闭工作台。先置放行标志再 destroy。"""
+        with _FLAGS_LOCK:
+            _REVIEW_FLAGS["force_closing"] = True
+            _REVIEW_FLAGS["close_pending"] = False
+        w = _REVIEW_WIN.get("w")
+        if w is None:
+            with _FLAGS_LOCK:
+                _REVIEW_FLAGS["force_closing"] = False
+            return {"ok": False, "error": "窗口未就绪"}
+        try:
+            w.destroy()
+            return {"ok": True}
+        except Exception as e:
+            # 回滚放行标志：destroy 失败后窗口还在，未保存保护不能就此失效
+            with _FLAGS_LOCK:
+                _REVIEW_FLAGS["force_closing"] = False
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     # ---------------------------------------------------------- 文件选择
     def pick_subtitle(self) -> Optional[Dict[str, Any]]:
@@ -374,6 +442,14 @@ class ReviewApi:
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
+    def render_progress(self) -> Dict[str, Any]:
+        """合成进度快照。percent 为 None 时前端显示已用时（真实进度不可用）。"""
+        with _RENDER_LOCK:
+            s = dict(_RENDER_STATE)
+        if s.get("running") and s.get("started_at"):
+            s["elapsed"] = max(0.0, time.time() - s["started_at"])
+        return s
+
     def render_video(self, style: Dict[str, Any], cues: List[Dict[str, Any]],
                      out_path: str = "",
                      tracks: Optional[List[Dict[str, Any]]] = None,
@@ -393,6 +469,11 @@ class ReviewApi:
             from .formats import to_ass, to_ass_tracks
             from .segmenter import Cue
 
+            start = time.time()
+            _render_update(running=True, stage="生成字幕", percent=None,
+                           elapsed=0.0, speed="", started_at=start,
+                           output="", encoder="", error="")
+
             # 防呆：前端曾把 tracks 当成第 3 个参数传进来（历史调用顺序），
             # 结果被当成输出路径交给 FFmpeg，直接 TypeError -> "合成失败"。
             # 这里做一次归一化，两种调用顺序都不会再炸。
@@ -402,6 +483,7 @@ class ReviewApi:
             with _INIT_LOCK:
                 video = _INIT.get("videoPath", "")
             if not video or not os.path.isfile(video):
+                _render_update(running=False, error="找不到视频文件")
                 return {"ok": False, "error": "找不到视频文件"}
 
             cfg = style or {}
@@ -448,6 +530,7 @@ class ReviewApi:
                         trans_lines=[x for x in trans if x.strip()],
                     ))
                 if not items:
+                    _render_update(running=False, error="没有字幕内容可合成")
                     return {"ok": False, "error": "没有字幕内容可合成"}
                 content = to_ass(items, width=w, height=h, style=cfg)
                 n_tracks = 1
@@ -460,8 +543,21 @@ class ReviewApi:
             if max_height is None:
                 max_height = int(cfg.get("render_max_height") or 0)
             use_codec = (codec or cfg.get("render_codec") or "h264").lower()
+            _render_update(stage="烧录编码", percent=None)
+
+            def _progress(info: Dict[str, Any]) -> None:
+                _render_update(percent=info.get("percent"),
+                               stage=info.get("stage") or "烧录编码",
+                               elapsed=time.time() - start,
+                               speed=info.get("speed") or "",
+                               encoder=info.get("encoder") or "")
+
             ff.burn(video, ass_path, out, max_height=int(max_height or 0),
-                    codec=use_codec)
+                    codec=use_codec, progress_cb=_progress)
+            _render_update(running=False, stage="完成", percent=100.0,
+                           elapsed=time.time() - start, speed="",
+                           output=os.path.abspath(out),
+                           encoder=getattr(ff, "last_encoder", ""), error="")
             return {
                 "ok": True,
                 "path": os.path.abspath(out),
@@ -473,7 +569,9 @@ class ReviewApi:
                 "size": getattr(ff, "out_size", (0, 0)),
             }
         except Exception as e:
-            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+            msg = f"{type(e).__name__}: {e}"
+            _render_update(running=False, error=msg)
+            return {"ok": False, "error": msg}
 
     def reveal(self, path: str) -> Dict[str, Any]:
         """在资源管理器中定位文件。"""
@@ -488,6 +586,23 @@ class ReviewApi:
                 os.startfile(d)  # noqa: S606
                 return {"ok": True}
             return {"ok": False, "error": "路径不存在"}
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
+
+    def reveal_strict(self, path: str) -> Dict[str, Any]:
+        """打开输出目录并选中文件；文件不存在时明确报错。
+
+        现有 reveal 在文件缺失但父目录存在时会静默打开目录并返回成功，
+        合成结果的「打开输出目录」不能这样——会让用户以为文件还在。
+        """
+        try:
+            p = os.path.abspath(path)
+            if not os.path.isfile(p):
+                return {"ok": False, "error": "输出文件不存在（可能已被移动或删除）"}
+            import subprocess
+            subprocess.Popen(["explorer", "/select,", p])
+            return {"ok": True}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
@@ -562,18 +677,6 @@ def _window_ready(w) -> bool:
     return w is not None and getattr(w, "gui", None) is not None
 
 
-def _notify_main(msg: str) -> None:
-    """在主界面弹一条提示（工作台刷新导致未保存修改丢失时告知用户）。"""
-    try:
-        from .gui import get_window
-        mw = get_window()
-        if mw is not None:
-            mw.evaluate_js(
-                "window.toast && window.toast(%s, 'warn')" % json.dumps(msg, ensure_ascii=False))
-    except Exception:
-        pass
-
-
 def _window():
     """优先用工作台窗口，其次用主界面窗口。"""
     if _REVIEW_WIN.get("w") is not None:
@@ -585,8 +688,80 @@ def _window():
         return None
 
 
+def _review_log(msg: str) -> None:
+    """工作台侧的异常留痕（与主窗口共用 gui_error.log）。"""
+    try:
+        from .paths import app_dir
+        with open(os.path.join(app_dir(), "gui_error.log"), "a", encoding="utf-8") as f:
+            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] review: {msg}\n")
+    except Exception:
+        pass
+
+
+def _popup_close_guard(w) -> None:
+    """子线程里弹三选一。
+
+    弹不出来（页面重载中/旧缓存没有该函数）时写日志并放行关闭：
+    close_pending 若一直挂着，窗口会变得永远关不掉，比丢一次编辑更糟。
+    """
+    ok = False
+    try:
+        ok = w.evaluate_js(
+            "typeof window.showCloseGuard === 'function' "
+            "? (window.showCloseGuard(), true) : false")
+    except Exception as e:
+        _review_log(f"关闭守门弹窗失败：{type(e).__name__}: {e}")
+    if ok:
+        return
+    _review_log("关闭守门弹窗未执行（页面可能仍在加载），按放行关闭处理")
+    with _FLAGS_LOCK:
+        _REVIEW_FLAGS["close_pending"] = False
+        _REVIEW_FLAGS["force_closing"] = True
+    try:
+        w.destroy()
+    except Exception as e:
+        # 与 force_close_review 对称：窗口没关掉就必须回滚放行标志，
+        # 否则此后所有关闭都会绕过 dirty 守门。
+        _review_log(f"兜底关闭失败：{type(e).__name__}: {e}")
+        with _FLAGS_LOCK:
+            _REVIEW_FLAGS["force_closing"] = False
+
+
+def _on_review_closed(*_args) -> None:
+    set_review_window(None)
+    with _FLAGS_LOCK:
+        _REVIEW_FLAGS["dirty"] = False
+        _REVIEW_FLAGS["force_closing"] = False
+        _REVIEW_FLAGS["close_pending"] = False
+
+
+def _on_review_closing(*_args) -> bool:
+    """关闭工作台时若有未保存修改，交前端三选一（保存 / 放弃 / 取消）。
+
+    与主窗口 closing 同理：回调在 UI 线程内联执行，这里只置标志并返回
+    False；弹窗交给子线程 evaluate_js，避免同步调用自锁死锁。
+    """
+    with _FLAGS_LOCK:
+        if _REVIEW_FLAGS["force_closing"]:
+            return True
+        if not _REVIEW_FLAGS["dirty"]:
+            return True
+        if _REVIEW_FLAGS["close_pending"]:
+            return False
+        _REVIEW_FLAGS["close_pending"] = True
+    w = _REVIEW_WIN.get("w")
+    if w is None:
+        return True
+    threading.Thread(
+        target=lambda: _popup_close_guard(w),
+        daemon=True, name="review-close-guard",
+    ).start()
+    return False
+
+
 def open_review(video_path: str, sub_path: str = "",
-                sub_paths: Optional[List[str]] = None) -> bool:
+                sub_paths: Optional[List[str]] = None,
+                force: bool = False) -> Dict[str, Any]:
     """打开校对工作台。sub_paths 为该视频的全部语种字幕。
 
     关键点：**复用同一个工作台窗口**。旧实现每次点击都 create_window，
@@ -594,9 +769,12 @@ def open_review(video_path: str, sub_path: str = "",
     前面窗口的会话数据覆盖掉，两个窗口互相串字幕。现在改为：
       更新 _INIT -> 让已有窗口重新加载页面 -> 前端 boot() 自己取新会话。
     只有窗口确实已关闭时才新建，避免窗口泄漏。
+
+    force=False 且当前会话有未保存修改时返回 need_confirm，**不改写 _INIT**
+    （否则用户取消后波形/合成会指向新视频），由主窗口确认后带 force=True 重入。
     """
     if not os.path.isfile(REVIEW_HTML):
-        return False
+        return {"ok": False, "error": "工作台界面文件缺失"}
 
     import webview
     title = "字幕校对 · " + os.path.basename(video_path or "未选择视频")
@@ -606,9 +784,13 @@ def open_review(video_path: str, sub_path: str = "",
     # （evaluate_js/load_url 要等 GUI 主循环，锁里调用会死锁）。
     # 关键：created 一旦为 True 就绝不再次 create_window，哪怕窗口还在排队。
     with _REVIEW_LOCK:
-        prepare(video_path, sub_path, sub_paths)
         w = _REVIEW_WIN.get("w")
         reuse = w is not None and bool(_REVIEW_WIN.get("created"))
+        if reuse and not force:
+            with _FLAGS_LOCK:
+                if _REVIEW_FLAGS["dirty"]:
+                    return {"ok": False, "need_confirm": True}
+        prepare(video_path, sub_path, sub_paths)
         if not reuse:
             w = webview.create_window(
                 title,
@@ -620,9 +802,10 @@ def open_review(video_path: str, sub_path: str = "",
                 background_color="#eef1f6",
                 text_select=True,   # 校对要能选中文本
             )
-            # 用户关掉窗口后清标记，下次点击才允许重新创建
+            # 关窗后清标记并复位守门；关闭时若有未保存修改，交前端三选一
             try:
-                w.events.closed += lambda *_: set_review_window(None)
+                w.events.closed += _on_review_closed
+                w.events.closing += _on_review_closing
             except Exception:
                 pass
             set_review_window(w)
@@ -636,16 +819,10 @@ def open_review(video_path: str, sub_path: str = "",
             # 窗口已经真正建好：主动刷新到新会话。排队中的窗口不用管 ——
             # 它加载页面时 boot() 会读刚更新的 _INIT，自动就是最新字幕。
             try:
-                dirty = bool(w.evaluate_js("!!(window.S && window.S.dirty)"))
-            except Exception:
-                dirty = False
-            try:
                 w.load_url(url)
                 for act in ("restore", "show", "focus"):
                     try: getattr(w, act)()
                     except Exception: pass
-                if dirty:
-                    _notify_main("工作台已切换到新字幕；上一份未保存的修改未写入文件")
             except Exception:
                 pass
-    return True
+    return {"ok": True}

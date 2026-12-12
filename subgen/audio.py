@@ -8,7 +8,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
-from typing import Optional, Tuple
+import threading
+import time
+from typing import Callable, Optional, Tuple
 
 AUDIO_EXTS = {
     ".mp3", ".wav", ".m4a", ".aac", ".flac", ".ogg", ".opus", ".wma", ".aiff", ".amr",
@@ -20,6 +22,27 @@ VIDEO_EXTS = {
 
 class FFmpegNotFound(RuntimeError):
     pass
+
+
+def progress_seconds(key: str, value: str) -> Optional[float]:
+    """解析 `-progress` 输出的时间字段（秒）。
+
+    历史坑：ffmpeg 的 out_time_us 与 out_time_ms **单位都是微秒**
+    （out_time_ms 是早期命名错误），统一除以 1e6，别按毫秒算。
+    """
+    if key not in ("out_time_us", "out_time_ms"):
+        return None
+    try:
+        return max(0.0, float(value) / 1e6)
+    except (TypeError, ValueError):
+        return None
+
+
+def progress_percent(seconds: float, duration: float) -> Optional[float]:
+    """按已编码秒数/总时长算百分比；总时长未知时返回 None（前端退化为已用时）。"""
+    if not duration or duration <= 0:
+        return None
+    return max(0.0, min(100.0, seconds / duration * 100.0))
 
 
 # 字幕轨的 language 元数据要 ISO 639-2/B 三字母码，播放器才认。
@@ -59,6 +82,16 @@ def _which(name: str) -> Optional[str]:
       - Windows 用 scoop/winget 装了但没重开终端
       - macOS 用 Homebrew 装了但 shell 是旧会话
     """
+    # 打包版把 ffmpeg 放在 exe 同级的 bin/ 里，优先用它 —— 用户机器不必装 ffmpeg。
+    # 源码运行也兼容：项目根目录若放了 bin/ffmpeg.exe 同样生效。
+    try:
+        from .paths import bin_dir as _bin_dir
+        bundled = os.path.join(_bin_dir(), name + (".exe" if sys.platform == "win32" else ""))
+        if os.path.isfile(bundled):
+            return bundled
+    except Exception:
+        pass
+
     p = shutil.which(name)
     if p:
         return p
@@ -254,7 +287,8 @@ class FFmpeg:
     def burn(self, video: str, subtitle: str, out: str, *,
              font: str | None = None, force_style: str = "",
              encoder: str = "auto", max_height: int = 0,
-             codec: str = "h264") -> str:
+             codec: str = "h264",
+             progress_cb: Optional[Callable[[dict], None]] = None) -> str:
         """把字幕烧进画面（硬字幕）。
 
         max_height: 烧录前把画面等比缩到不超过该高度（0=原尺寸）。
@@ -306,6 +340,7 @@ class FFmpeg:
 
         base = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
                 "-i", video, "-vf", vf, "-c:a", "copy"]
+        head = base[:4]   # ffmpeg + 全局参数，供进度版本前置 -progress
 
         codec = (codec or "h264").lower()
         if codec not in ("h264", "hevc"):
@@ -333,13 +368,83 @@ class FFmpeg:
         last_err = ""
         for enc_args, tag in attempts:
             cmd = base + enc_args + [out]
-            r = subprocess.run(cmd, capture_output=True, text=True,
-                               encoding="utf-8", errors="replace")
-            if r.returncode == 0:
+            if progress_cb is None:
+                # 无观测需求时保持原来的 run 路径，行为/输出完全不变
+                r = subprocess.run(cmd, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace")
+                if r.returncode == 0:
+                    self.last_encoder = tag
+                    self.last_codec = codec
+                    return out
+                last_err = (r.stderr or "")[-600:]
+                continue
+
+            # 带进度：-progress 写 stdout（机器可读），-nostats 关掉 stderr 统计。
+            # 只多一路观测，编码参数与产物不变。
+            pcmd = (head + ["-progress", "pipe:1", "-nostats"]
+                    + base[len(head):] + enc_args + [out])
+            duration = 0.0
+            try:
+                duration = float(self.duration(video) or 0)
+            except Exception:
+                duration = 0.0
+            try:
+                progress_cb({
+                    "percent": 0.0 if duration > 0 else None,
+                    "out_time": 0.0, "speed": "", "encoder": tag,
+                    # NVENC 失败后的第二段尝试要让用户知道在走 CPU 回退
+                    "stage": "CPU 回退" if tag in ("x264", "x265") else "烧录编码",
+                })
+            except Exception:
+                pass
+            proc = subprocess.Popen(
+                pcmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                text=True, encoding="utf-8", errors="replace", bufsize=1)
+            err_chunks: list = []
+
+            def _drain(pipe=proc.stderr, sink=err_chunks):
+                try:
+                    for ln in pipe:
+                        sink.append(ln)
+                except Exception:
+                    pass
+
+            th = threading.Thread(target=_drain, daemon=True)
+            th.start()
+
+            sec, speed, last_emit = 0.0, "", 0.0
+            try:
+                for line in proc.stdout:
+                    line = (line or "").strip()
+                    if "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    got = progress_seconds(k, v)
+                    if got is not None:
+                        sec = got
+                    elif k == "speed":
+                        speed = v.strip()
+                    elif k == "progress":
+                        now = time.time()
+                        if v.strip() == "end" or now - last_emit >= 0.2:
+                            last_emit = now
+                            pct = progress_percent(sec, duration)
+                            if v.strip() == "end" and duration > 0:
+                                pct = 100.0
+                            try:
+                                progress_cb({"percent": pct, "out_time": sec,
+                                             "speed": speed, "encoder": tag})
+                            except Exception:
+                                pass
+            except Exception:
+                pass
+            rc = proc.wait()
+            th.join(timeout=1.0)
+            if rc == 0:
                 self.last_encoder = tag
                 self.last_codec = codec
                 return out
-            last_err = (r.stderr or "")[-600:]
+            last_err = ("".join(err_chunks))[-600:]
             # auto 模式下 NVENC 失败（分辨率超限、10bit 输入、驱动问题等）
             # 就试下一组 CPU 编码
 

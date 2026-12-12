@@ -30,7 +30,9 @@ from .translator import (
     TranslateOptions, lang_label, make_translator, norm_lang, translate_cues,
 )
 
-DEFAULT_CACHE = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
+from .paths import app_dir as _app_dir
+
+DEFAULT_CACHE = os.path.join(_app_dir(), "models")
 
 
 def _bar(done: float, total: float, width: int = 28) -> str:

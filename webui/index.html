@@ -44,9 +44,18 @@ body{
 .brand small{font-weight:400;color:var(--ink3);font-size:12px;margin-left:8px;letter-spacing:0}
 .top-right{margin-left:auto;display:flex;gap:8px;align-items:center}
 .hint{font-size:11.5px;color:var(--ink3);display:flex;align-items:center;gap:5px}
+.hint.env-warn{color:var(--err);background:var(--err-soft);border:1px solid #f5d4d5;
+  border-radius:8px;padding:3px 8px;font-weight:600;cursor:help;max-width:260px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.hint.env-warn.warn{color:var(--warn);background:var(--warn-soft);border-color:#f0d9a8}
+.badge{position:absolute;top:-4px;right:-4px;min-width:15px;height:15px;padding:0 3px;
+  border-radius:8px;background:var(--err);color:#fff;font-size:10px;font-weight:700;
+  line-height:15px;text-align:center;box-shadow:0 1px 3px rgba(224,57,62,.35);
+  pointer-events:none}
 .dot{width:6px;height:6px;border-radius:50%;background:var(--ok);flex-shrink:0}
 .dot.gpu{background:var(--ok)}
 .dot.cpu{background:var(--warn)}
+.dot.bad{background:var(--err)}
 
 /* ---------- 卡片 ---------- */
 .card{
@@ -107,7 +116,7 @@ button.ghost:hover{background:#f1f4f9;color:var(--ink)}
 button.danger{color:var(--err);border-color:#f5d4d5}
 button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
 button svg{width:13px;height:13px;vertical-align:-2px;margin-right:5px}
-button.icon-only{padding:6px 8px}
+button.icon-only{position:relative;padding:6px 8px}
 button.icon-only svg{margin:0}
 
 /* ---------- 拖放区 ---------- */
@@ -177,6 +186,12 @@ button.icon-only svg{margin:0}
 .q-x:hover{background:#f1e9e9;color:var(--err)}
 .q-re:hover{background:var(--brand-soft);color:var(--brand-d)}
 .q-x svg,.q-re svg{width:13px;height:13px;margin:0}
+/* 已完成行的常显预览按钮 / 失败行的重试按钮：文字按钮，不靠悬停或双击发现 */
+.q-pv,.q-re.retry{
+  border:1px solid var(--line);background:#fff;color:var(--ink2);
+  padding:2px 8px;border-radius:7px;font-size:11.5px;line-height:1.5;flex-shrink:0;
+}
+.q-pv:hover,.q-re.retry:hover{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
 .q-prog{height:3px;background:#e8edf4;border-radius:2px;overflow:hidden;margin-top:5px}
 .q-prog i{display:block;height:100%;background:linear-gradient(90deg,#5b85f8,#3b6ef5);
   border-radius:2px;transition:width .3s ease}
@@ -333,6 +348,12 @@ input[type=number]{width:76px}
 .modal-bd{padding:6px 20px 18px;overflow:auto;flex:1}
 .modal-ft{padding:12px 20px;border-top:1px solid var(--line);display:flex;
   gap:8px;justify-content:flex-end;flex-shrink:0;background:#fbfcfe}
+/* 通用确认框：比预览弹层窄，危险动作的确认按钮用红色主色 */
+.modal.cf{max-width:440px}
+.cf-bd{padding:16px 20px 20px;font-size:13px;color:var(--ink2);line-height:1.7}
+button.primary.danger{background:linear-gradient(180deg,#e0484d,#d33036);
+  border-color:transparent;box-shadow:0 2px 8px rgba(224,57,62,.3)}
+button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);color:#fff}
 
 .cue{display:flex;gap:14px;padding:10px 0;border-bottom:1px solid var(--line2)}
 .cue:last-child{border-bottom:none}
@@ -376,8 +397,8 @@ input[type=number]{width:76px}
     </div>
     <div class="top-right">
       <div class="hint" id="envHint"><span class="dot" id="envDot"></span><span id="envTxt">检测环境…</span></div>
-      <button class="ghost icon-only" id="btnToggleLog" title="显示/隐藏处理日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
-      <button class="ghost icon-only" id="btnSettings" title="设置"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.6h.09A1.65 1.65 0 0 0 10.09 3V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></button>
+      <div class="hint env-warn" id="envWarn" style="display:none"></div>
+      <button class="ghost icon-only" id="btnToggleLog" title="显示/隐藏处理日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="badge" id="logBadge" style="display:none"></span></button>
     </div>
   </div>
 
@@ -790,6 +811,18 @@ input[type=number]{width:76px}
   </div>
 </div>
 
+<!-- 通用确认弹层（清空队列 / 恢复默认 / 关闭拦截共用） -->
+<div class="mask" id="cfMask">
+  <div class="modal cf">
+    <div class="modal-hd"><h3 id="cfTitle">确认</h3></div>
+    <div class="modal-bd cf-bd" id="cfMsg"></div>
+    <div class="modal-ft">
+      <button id="cfCancel">取消</button>
+      <button class="primary" id="cfOk">确定</button>
+    </div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 <input type="file" id="fpick" multiple accept="video/*,audio/*">
 
@@ -819,10 +852,14 @@ const S = {
 };
 
 let seq = 0;          // 拖拽排序用的稳定 id
+let envOk = true;     // 缺 ffmpeg 等硬性环境缺失时置 false，禁用「开始生成」
 
 // ---------- 处理日志 ----------
 const LOG_MAX = 2000;          // 上限，避免长时间运行后内存膨胀
 const logState = { items: [] };
+// 面板收起期间的错误条数。独立计数而不是数 logState.items：
+// 后者会被 LOG_MAX 截断，错误滚出上限后计数会莫名其妙地回落。
+let errBadge = 0;
 
 // 日志面板很窄，长文件名/长路径会把每一行都折成好几行，反而看不清。
 // 做法：
@@ -885,6 +922,27 @@ function logLine(msg, level='info', title='') {
   $('#logCnt').textContent = label;
 
   if ($('#logAuto').checked) box.scrollTop = box.scrollHeight;
+
+  // 日志面板收起时，把新错误挂到按钮角标上——否则错误全被藏起来，
+  // 用户只能靠任务失败时的那一条 toast 猜发生了什么。
+  if (level === 'err') {
+    const card = $('#logCard');
+    if (card && card.style.display === 'none') {
+      errBadge++;
+      updateLogBadge();
+    }
+  }
+}
+
+function updateLogBadge() {
+  const el = $('#logBadge');
+  if (!el) return;
+  el.textContent = errBadge > 99 ? '99+' : String(errBadge);
+  el.style.display = errBadge ? '' : 'none';
+  const btn = $('#btnToggleLog');
+  if (btn && $('#logCard').style.display === 'none') {
+    btn.title = errBadge ? `显示处理日志（${errBadge} 条新错误）` : '显示处理日志';
+  }
 }
 
 function clearLog() {
@@ -892,6 +950,8 @@ function clearLog() {
   box.innerHTML = '<div class="lg-empty">尚未开始处理<br>点击右下角「开始生成」后，这里会显示详细过程</div>';
   logState.items = [];
   $('#logCnt').textContent = '暂无';
+  errBadge = 0;
+  updateLogBadge();
 }
 
 async function copyLog() {
@@ -923,11 +983,40 @@ function toggleLog(force) {
   card.style.display = hidden ? 'none' : '';
   const btn = $('#btnToggleLog');
   btn.style.color = hidden ? 'var(--ink3)' : 'var(--brand)';
-  btn.title = hidden ? '显示处理日志' : '隐藏处理日志';
+  if (hidden) {
+    btn.title = errBadge ? `显示处理日志（${errBadge} 条新错误）` : '显示处理日志';
+  } else {
+    btn.title = '隐藏处理日志';
+    errBadge = 0;      // 展开即已读
+    updateLogBadge();
+  }
   try { localStorage.setItem('subgen_log_hidden', hidden ? '1' : '0'); } catch (e) {}
 }
 
 // ---------- 提示 ----------
+// 顶栏常驻环境警示：danger=true 表示硬缺失（缺 ffmpeg，开始按钮禁用）；
+// false 表示检测本身失败（黄条提示，仍允许尝试启动）。
+function showEnvWarn(text, title, danger) {
+  const el = $('#envWarn');
+  if (!el) return;
+  el.textContent = text;
+  el.title = title || '';
+  el.className = 'hint env-warn' + (danger ? '' : ' warn');
+  el.style.display = '';
+}
+
+// 环境探测可能触发 GPU 初始化而长时间阻塞：超时按「检测失败」处理，
+// 不让顶栏永远卡在「检测环境…」，也不阻塞启动。
+function withTimeout(p, ms) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`检测超过 ${ms / 1000} 秒`)), ms);
+    Promise.resolve(p).then(
+      v => { clearTimeout(t); resolve(v); },
+      e => { clearTimeout(t); reject(e); }
+    );
+  });
+}
+
 function toast(msg, kind='') {
   const el = document.createElement('div');
   el.className = 'toast ' + kind;
@@ -936,7 +1025,7 @@ function toast(msg, kind='') {
     : kind==='err'
     ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3"><path d="M18 6L6 18M6 6l12 12"/></svg>'
     : '';
-  el.innerHTML = ico + '<span>' + msg + '</span>';
+  el.innerHTML = ico + '<span>' + escapeHtml(msg) + '</span>';
   $('#toasts').appendChild(el);
   setTimeout(() => { el.style.opacity='0'; el.style.transition='opacity .25s';
                      setTimeout(()=>el.remove(), 250); }, kind==='err'?4200:2600);
@@ -997,9 +1086,11 @@ function renderQueue() {
         <div class="q-sub">${tagCls?`<span class="q-tag ${tagCls}">${label}</span>`:label}${dur}${sz}</div>
         ${err}${prog}
       </div>
-      ${st==='done'?`<button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
+      ${st==='done'?`<button class="q-pv" data-pv="${f.id}" title="预览这条的字幕">预览</button>
+      <button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
       </button>`:''}
+      ${st==='fail'?`<button class="q-re retry" data-re="${f.id}" title="重试这条（源文件需仍存在）" ${S.running?'disabled':''}>重试</button>`:''}
       <button class="q-x" data-del="${f.id}" title="移除" ${st==='run'?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg>
       </button></div>`;
@@ -1023,12 +1114,20 @@ function bindQueueEvents() {
       renderQueue();
     };
   });
-  // 重新生成（已完成的行）
+  // 重新生成 / 重试（已完成行与失败行共用）
   $$('#qList [data-re]').forEach(b => {
     b.onclick = (e) => {
       e.stopPropagation();
       const f = S.queue.find(x => x.id === +b.dataset.re);
       if (f) regenerate(f);
+    };
+  });
+  // 已完成行的显式预览入口（双击行为保留）
+  $$('#qList [data-pv]').forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const f = S.queue.find(x => x.id === +b.dataset.pv);
+      if (f) showPreview(f);
     };
   });
   // 拖拽排序
@@ -1071,8 +1170,11 @@ function bindQueueEvents() {
 }
 
 function updateRunBtn() {
-  const has = S.queue.some(f => f.status !== 'done' && f.status !== 'fail');
-  $('#btnRun').disabled = S.running || !has;
+  // 失败文件也计入可运行集合：「开始生成」应能把失败的任务重跑一遍，
+  // 否则队列里只剩失败文件时按钮是灰的，用户只能删掉重新添加。
+  const has = S.queue.some(f => f.status !== 'done');
+  $('#btnRun').disabled = S.running || !has || !envOk;
+  $('#btnRun').title = envOk ? '' : '未检测到 ffmpeg，无法处理视频';
 }
 
 // ---------- 添加文件 ----------
@@ -1533,7 +1635,14 @@ function initSettings() {
     const r = await window.pywebview.api.pick_folder();
     if (r) { $('#sOut').value = r; saveSettings(); }
   };
-  $('#btnResetSet').onclick = () => {
+  $('#btnResetSet').onclick = async () => {
+    const ok = await confirmDialog({
+      title: '恢复默认设置',
+      message: '将把识别、翻译、输出、成片等所有设置恢复为默认值，确定继续？',
+      okText: '恢复默认',
+      danger: true,
+    });
+    if (!ok) return;
     applySettings({
       model:'turbo', language:'zh', denoise:false, translate:'en', bilingual:false,
       api_key:'', glossary:'', output:'', burn:false, mux:false,
@@ -1548,6 +1657,9 @@ function initSettings() {
 // ---------- 运行 ----------
 // onlyPaths: 重新生成时只跑指定文件（否则默认跑所有未完成的）
 async function run(onlyPaths) {
+  // 统一兜底：快捷键、双击等入口可能在任务运行中被触发，重复启动会被后端
+  // 拒绝并把界面误置为空闲（见 resetRunUI 的副作用）。
+  if (S.running) return;
   const todo = (onlyPaths && onlyPaths.length)
     ? S.queue.filter(f => onlyPaths.includes(f.path))
     : S.queue.filter(f => f.status !== 'done');
@@ -1568,7 +1680,7 @@ async function run(onlyPaths) {
   S.running = true;
   S.outputs = [];
   S.preview = [];
-  todo.forEach(f => { f.status = 'idle'; f.progress = null; f.msg = ''; f.errorMsg = ''; });
+  todo.forEach(f => { f.status = 'idle'; f.progress = null; f.msg = ''; f.errorMsg = ''; f.preview = []; });
   renderQueue();
 
   $('#btnRun').disabled = true;
@@ -1852,6 +1964,9 @@ window.onFileDone = function (d) {
     f.errorMsg = d.ok ? '' : (d.error || '未知错误');
   }
   if (d.outputs && d.outputs.length) S.outputs.push(...d.outputs);
+  // 预览按行缓存：每个文件记住自己的字幕预览。
+  // 之前只写全局 S.preview 且仅保留第一份，多文件时点第 2 行起看到的都是第 1 个文件的内容。
+  if (f) f.preview = (d.preview || []).slice();
   if (d.preview && d.preview.length && !S.preview.length) S.preview = d.preview;
 
   // 日志：结果 + 产出文件。
@@ -1890,6 +2005,29 @@ window.onFileDone = function (d) {
     if (pr) pr.remove();
     const ico = row.querySelector('.q-ico');
     if (ico) ico.parentElement.classList.toggle('done', !!d.ok);
+    // 操作区随状态即时更新：预览（成功）/ 重试（失败）按钮在本轮任务内就要可用，
+    // 不能等 onJobDone 的整表 renderQueue 才出现（多文件队列过程中会一直点不到）。
+    row.querySelectorAll('.q-pv, .q-re').forEach(b => b.remove());
+    const xBtn = row.querySelector('.q-x');
+    const addBtn = (btn) => { if (xBtn) row.insertBefore(btn, xBtn); else row.appendChild(btn); };
+    if (d.ok) {
+      const pv = document.createElement('button');
+      pv.className = 'q-pv'; pv.dataset.pv = f.id; pv.title = '预览这条的字幕'; pv.textContent = '预览';
+      pv.onclick = (e) => { e.stopPropagation(); showPreview(f); };
+      addBtn(pv);
+      const re = document.createElement('button');
+      re.className = 'q-re'; re.dataset.re = f.id; re.title = '按当前设置重新生成（覆盖原字幕）';
+      re.disabled = S.running;
+      re.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>';
+      re.onclick = (e) => { e.stopPropagation(); regenerate(f); };
+      addBtn(re);
+    } else {
+      const rt = document.createElement('button');
+      rt.className = 'q-re retry'; rt.dataset.re = f.id; rt.title = '重试这条（源文件需仍存在）';
+      rt.textContent = '重试'; rt.disabled = S.running;
+      rt.onclick = (e) => { e.stopPropagation(); regenerate(f); };
+      addBtn(rt);
+    }
   } else {
     renderQueue();
   }
@@ -1935,6 +2073,20 @@ window.onJobDone = function (r) {
     $('#btnOpenOut').style.display = '';
     if (r.has_preview) $('#btnPreview').style.display = '';
   }
+  // 窗口不在前台才闪任务栏；主动停止不闪（用户自己就在看着）。
+  // 闪烁是纯提醒，失败静默——不能因为它影响任务收尾。
+  const away = document.visibilityState !== 'visible' || !document.hasFocus();
+  if (!r.cancelled && away && window.pywebview && window.pywebview.api
+      && window.pywebview.api.flash_taskbar) {
+    window.pywebview.api.flash_taskbar().then(res => {
+      // 提醒没生效不打扰用户，但要在日志里留痕，便于事后判断
+      if (res && res.ok === false) {
+        logLine('任务栏提醒未生效：' + (res.reason || '未知原因'), 'warn');
+      }
+    }).catch(err => {
+      logLine('任务栏提醒调用失败：' + err, 'warn');
+    });
+  }
   updateRunBtn();
   renderQueue();
 };
@@ -1971,8 +2123,9 @@ window.onDroppedPaths = function (paths) {
 let pvPath = '';   // 当前预览对应的源文件路径（「重新生成」要用）
 
 function showPreview(file) {
-  let rows = S.preview;
-  if (file && file.preview && file.preview.length) rows = file.preview;
+  // 带 file 时只认该行自己的预览数据；全局 S.preview 只作为底部
+  // 「预览字幕」按钮（不带 file）的兜底，避免多文件时串内容。
+  let rows = (file ? (file.preview || []) : S.preview);
   if (!rows || !rows.length) { toast('暂无可预览的字幕内容', 'err'); return; }
 
   pvPath = (file && file.path) || '';
@@ -2022,10 +2175,94 @@ function initPreview() {
     if (!f) { toast('找不到对应的源文件，请把文件重新加入队列', 'err'); return; }
     regenerate(f);
   };
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') $('#mask').classList.remove('on');
+  // Esc 统一由 boot 的全局快捷键处理（优先级：确认框 > 预览弹层 > 运行中停止）
+}
+
+// ---------- 通用确认框 ----------
+// 危险操作（清空队列 / 恢复默认 / 运行中关闭）统一走这里：
+// 自绘 modal 支持两行文案和红色确认键，pywebview 原生确认只有两选一且不可控样式。
+let cfResolve = null;
+let cfOpt = null;
+function confirmDialog(opt) {
+  return new Promise((resolve) => {
+    // 已有确认框挂起（正常鼠标路径被遮罩挡住，但快捷键/后续 R5 关闭拦截
+    // 可能从别的入口触发）：先按「取消」结算旧的，避免它的调用方永久挂起。
+    if (cfResolve) {
+      const oldOpt = cfOpt;
+      closeConfirm(false);
+      // 通知旧调用方「你是被抢占的」，别把抢占误报成用户主动取消
+      if (oldOpt && oldOpt.onPreempt) { try { oldOpt.onPreempt(); } catch (e) {} }
+    }
+    cfResolve = resolve;
+    cfOpt = opt || {};
+    $('#cfTitle').textContent = (opt && opt.title) || '确认';
+    $('#cfMsg').textContent = (opt && opt.message) || '';
+    const ok = $('#cfOk');
+    ok.textContent = (opt && opt.okText) || '确定';
+    ok.className = 'primary' + (opt && opt.danger ? ' danger' : '');
+    $('#cfMask').classList.add('on');
   });
 }
+function closeConfirm(v) {
+  $('#cfMask').classList.remove('on');
+  const r = cfResolve;
+  cfResolve = null;
+  cfOpt = null;
+  if (r) r(!!v);
+}
+function initConfirm() {
+  $('#cfOk').onclick = () => closeConfirm(true);
+  $('#cfCancel').onclick = () => closeConfirm(false);
+  $('#cfMask').onclick = (e) => { if (e.target.id === 'cfMask') closeConfirm(false); };
+}
+
+// ---------- 运行中关闭主窗口 ----------
+// 由 Python 在 closing 拦截后从子线程 evaluate_js 触发；
+// 这里不能再走原生 focus/alert，只能复用自己的 modal。
+let closeDlgBusy = false;
+window.showCloseConfirm = function () {
+  if (closeDlgBusy) return;
+  closeDlgBusy = true;
+  const api = (window.pywebview && window.pywebview.api) || {};
+  confirmDialog({
+    title: '任务正在运行',
+    message: '关闭窗口会中断当前任务，已完成的部分会保留。确定要退出吗？',
+    okText: '停止并退出',
+    danger: true,
+  }).then(async (ok) => {
+    closeDlgBusy = false;
+    if (!ok) {
+      if (api.close_cancelled) api.close_cancelled();
+      return;
+    }
+    let trouble = '';
+    try {
+      const r = api.cancel_and_wait ? await api.cancel_and_wait(10) : null;
+      if (r && r.error) trouble = '停止请求失败：' + r.error;
+      else if (r && r.timed_out) trouble = '已请求停止任务，但 10 秒内未结束';
+    } catch (e) {
+      trouble = '停止请求失败：' + e;
+    }
+    if (trouble) {
+      // toast 后立刻 destroy 用户根本看不到提示；这里再确认一次，
+      // 既让异常/超时可见，也把「丢弃进度」的最终决定权交回用户。
+      const go = await confirmDialog({
+        title: '任务未能停止',
+        message: trouble + '。立即退出可能丢失正在写入的文件，仍要退出吗？',
+        okText: '仍要退出',
+        danger: true,
+      });
+      if (!go) {
+        if (api.close_cancelled) api.close_cancelled();
+        return;
+      }
+    }
+    if (api.quit_app) await api.quit_app();
+  }).catch(() => {
+    closeDlgBusy = false;
+    if (api.close_cancelled) api.close_cancelled();
+  });
+};
 
 // 收集某个视频对应的**全部**语种字幕（源语言 / 译文 / 双语）。
 // 只挑一份传给工作台，浮层就只会有一种语言 —— 这正是"预览只看到一种"的根因。
@@ -2049,6 +2286,37 @@ function subsFor(f) {
   return subs;
 }
 
+// 切换校对会话前先确认：工作台有未保存修改时后端返回 need_confirm，
+// 用户确认后才带 force=True 重入（force 会丢弃工作台里的未保存改动）。
+let reviewSwitchBusy = false;   // 覆盖整个确认+重入链路，防止二次 prepare/load_url
+async function openReviewWithConfirm(video, sub, subs){
+  if (reviewSwitchBusy) return { ok: false, busy: true };
+  reviewSwitchBusy = true;
+  try {
+    const call = (force) => window.pywebview.api.open_review(video, sub, subs, !!force);
+    let r = await call(false);
+    if (r && r.need_confirm){
+      const target = video ? baseName(video) : '工作台选定的文件';
+      let preempted = false;   // 被其它确认框（如关窗确认）抢占，不算用户取消
+      const go = await confirmDialog({
+        title: '工作台有未保存的修改',
+        message: `切换会话会丢弃校对工作台里未保存的修改，已保存的内容不受影响。要切换到「${target}」吗？`,
+        okText: '丢弃并切换',
+        danger: true,
+        onPreempt: () => { preempted = true; },
+      });
+      if (!go) {
+        if (!preempted) toast('已取消切换校对会话', 'warn');
+        return { ok: false, cancelled: true };
+      }
+      r = await call(true);
+    }
+    return r;
+  } finally {
+    reviewSwitchBusy = false;
+  }
+}
+
 // 从预览弹层打开校对工作台，带上这条视频和刚生成的字幕。
 // 工作台里可以改字幕位置/字体/颜色、看实时浮层，并按同样样式合成视频。
 async function openStylePreview() {
@@ -2062,9 +2330,13 @@ async function openStylePreview() {
   const subs = subsFor(f);
   $('#mask').classList.remove('on');
   try {
-    const r = await window.pywebview.api.open_review(f.path, subs[0] || '', subs);
+    const r = await openReviewWithConfirm(f.path, subs[0] || '', subs);
     if (r && r.ok) {
       logLine(`已打开样式预览：${f.name} · ${subs.length} 条字幕轨`, 'ok');
+    } else if (r && r.cancelled) {
+      logLine('已取消切换校对会话（工作台有未保存修改）', 'warn');
+    } else if (r && r.busy) {
+      logLine('正在切换校对会话，请稍候', 'info');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
@@ -2075,16 +2347,39 @@ async function openStylePreview() {
 
 // 预览效果不满意时，把这条放回队列按当前设置重跑。
 // 只重跑这一个文件，不碰队列里其它已完成的任务。
-function regenerate(f) {
+// 文件存在性校验是异步的：校验期间挡住重复点击，避免两次 run() 并发
+// （第二次 start_job 会被后端拒绝并 resetRunUI，把正在跑的任务误置为空闲）。
+let regenBusy = false;
+async function regenerate(f) {
   if (S.running) { toast('正在处理，请等当前任务结束', 'warn'); return; }
-  f.status = 'idle';
-  f.progress = null;
-  f.msg = '';
-  f.errorMsg = '';
-  f.preview = [];
-  renderQueue();
-  logLine(`重新生成：${f.name}（覆盖原字幕）`, 'stage');
-  run([f.path]);
+  if (regenBusy) return;
+  regenBusy = true;
+  try {
+    // 源文件可能已被移动/删除：先校验，避免启动一轮必失败的任务。
+    let exists = true;
+    try {
+      if (window.pywebview && window.pywebview.api && window.pywebview.api.file_exists) {
+        exists = await window.pywebview.api.file_exists(f.path);
+      }
+    } catch (e) { /* 校验失败不拦重试，交给后端如实报错 */ }
+    // 等待校验期间用户可能已点了「开始生成」：此时放弃本次重试，
+    // 避免与 run() 并发进入 start_job（第二次会被拒绝并 resetRunUI 误置空闲）。
+    if (S.running) return;
+    if (!exists) {
+      toast('文件不存在：' + f.name, 'err');
+      return;
+    }
+    f.status = 'idle';
+    f.progress = null;
+    f.msg = '';
+    f.errorMsg = '';
+    f.preview = [];
+    renderQueue();
+    logLine(`重新生成：${f.name}（覆盖原字幕）`, 'stage');
+    run([f.path]);
+  } finally {
+    regenBusy = false;
+  }
 }
 
 // ---------- 打开目录 ----------
@@ -2126,10 +2421,14 @@ async function openReview() {
   }
   const subs = subsFor(doneFile || S.queue[0]);
   try {
-    const r = await window.pywebview.api.open_review(video, subs[0] || '', subs);
+    const r = await openReviewWithConfirm(video, subs[0] || '', subs);
     if (r && r.ok) {
       logLine('已打开字幕校对工作台', 'ok');
       toast('校对工作台已打开（独立窗口）', 'ok');
+    } else if (r && r.cancelled) {
+      logLine('已取消切换校对会话（工作台有未保存修改）', 'warn');
+    } else if (r && r.busy) {
+      logLine('正在切换校对会话，请稍候', 'info');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
@@ -2137,10 +2436,16 @@ async function openReview() {
 }
 
 // ---------- 启动 ----------
+// pywebview 注入时机不确定：ready 事件和兜底轮询可能各触发一次 boot，
+// 用一次性标志保证初始化（尤其全局事件监听）只执行一遍，避免快捷键被双注册。
+let booted = false;
 async function boot() {
+  if (booted) return;
+  booted = true;
   initDrop();
   initSettings();
   initPreview();
+  initConfirm();
   initLog();
   // 恢复上次的日志面板显隐
   try {
@@ -2155,26 +2460,92 @@ async function boot() {
   $('#btnClear').onclick = async () => {
     if (S.running) { toast('正在处理，无法清空', 'err'); return; }
     if (!S.queue.length) return;
+    const n = S.queue.length;
+    const ok = await confirmDialog({
+      title: '清空队列',
+      message: `确定清空队列中的 ${n} 个文件？只移除队列，不会删除磁盘上的文件。`,
+      okText: '清空',
+      danger: true,
+    });
+    if (!ok) return;
+    // 确认期间任务可能已被启动（异步重试返回、遮罩下的键盘/原生点击），
+    // 这里必须再查一次，否则会把正在运行的队列清掉。
+    if (S.running) { toast('正在处理，无法清空', 'err'); return; }
     S.queue = [];
     renderQueue();
   };
+
+  // 全局快捷键：Ctrl+O 添加文件、Ctrl+Enter 开始生成、Esc 关闭弹层/停止任务。
+  // 焦点在输入类元素上时不抢键，避免影响正常输入（与 requirements E1 边界一致）。
+  document.addEventListener('keydown', (e) => {
+    const t = e.target;
+    const typing = t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA'
+                         || t.tagName === 'SELECT' || t.isContentEditable);
+    if (typing) return;
+    // 确认框打开时只允许 Esc 关闭它，其它快捷键一律不响应——
+    // 否则可能在「清空队列」等待确认期间启动任务，确认后把运行中的队列清掉。
+    if ($('#cfMask').classList.contains('on')) {
+      if (e.key === 'Escape') closeConfirm(false);
+      return;
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'o') {
+      e.preventDefault(); pickFiles(); return;
+    }
+    if (e.ctrlKey && !e.shiftKey && !e.altKey && e.key === 'Enter') {
+      e.preventDefault();
+      if (!$('#btnRun').disabled) run();
+      return;
+    }
+    if (e.key === 'Escape') {
+      if ($('#mask').classList.contains('on')) { $('#mask').classList.remove('on'); return; }
+      if (S.running) cancelJob();
+    }
+  });
+
   renderQueue();
 
   // 持续轮询事件队列（150ms 一次，开销可忽略）
   // 常驻运行而不是只在任务期间，这样"准备模型"这类早期事件也不会丢
   startPolling();
 
-  // 环境信息 + 恢复设置
+  // 环境信息（独立 try：探测失败/超时不能连带跳过下面的设置恢复）
+  let envLoaded = false;
   try {
-    const env = await window.pywebview.api.get_env();
+    const env = await withTimeout(window.pywebview.api.get_env(), 8000);
     if (env) {
-      const gpu = env.gpu_name || (env.device === 'cuda' ? 'GPU' : 'CPU');
-      $('#envTxt').textContent = (env.device === 'cuda' ? 'GPU · ' : 'CPU · ') + gpu + ' · 就绪';
-      $('#envDot').className = 'dot ' + (env.device === 'cuda' ? 'gpu' : 'cpu');
+      envLoaded = true;
+      const dev = (env.device === 'cuda' ? 'GPU · ' : 'CPU · ')
+        + (env.gpu_name || (env.device === 'cuda' ? 'GPU' : 'CPU'));
       if (env.ffmpeg === false) {
-        toast('未检测到 ffmpeg，无法处理视频', 'err');
+        // 硬缺失：按钮禁用 + 常驻红条，代替一闪而过的 toast
+        envOk = false;
+        $('#envTxt').textContent = dev + ' · 未就绪';
+        $('#envDot').className = 'dot bad';
+        showEnvWarn('缺少 ffmpeg',
+          env.error || '未检测到 ffmpeg，无法处理视频', true);
+      } else if (env.ok === false) {
+        // 检测本身失败 ≠ 缺件：不误报，只提示并允许启动
+        $('#envTxt').textContent = '环境未确认';
+        $('#envDot').className = 'dot cpu';
+        showEnvWarn('环境检测失败',
+          '环境检测失败：' + (env.error || '未知原因') + '（仍可尝试启动）', false);
+      } else {
+        $('#envTxt').textContent = dev + ' · 就绪';
+        $('#envDot').className = 'dot ' + (env.device === 'cuda' ? 'gpu' : 'cpu');
       }
+      updateRunBtn();
     }
+  } catch (e) {
+    // 环境还没读到就进 catch，说明检测本身失败了；按钮不拦，只提示。
+    if (!envLoaded) {
+      $('#envTxt').textContent = '环境未确认';
+      $('#envDot').className = 'dot cpu';
+      showEnvWarn('环境检测失败', '无法读取环境信息（' + e + '），仍可尝试启动', false);
+    }
+  }
+
+  // 服务商下拉 + 上次设置（独立 try：环境探测失败也必须照常恢复）
+  try {
     // 先把服务商下拉填好，再恢复设置 ——
     // 顺序反了的话给 <select> 设值会失败（选项还不存在）
     await loadProviders();
@@ -2187,20 +2558,23 @@ async function boot() {
       syncVisibility();
     }
   } catch (e) {
-    $('#envTxt').textContent = '就绪';
     syncVisibility();
   }
 }
 
-// pywebview 注入 api 的时机不确定，等它就绪
-if (window.pywebview && window.pywebview.api) {
+// pywebview 注入 api 的时机不确定，等它就绪。
+// 注意 api 对象可能先注入、方法后创建：只看 api 存在会在空对象上早锁 booted，
+// 之后的 ready 事件也被挡掉，本会话永远不会恢复设置 —— 必须等真正的方法就绪。
+const apiReady = () => window.pywebview && window.pywebview.api
+  && typeof window.pywebview.api.get_env === 'function';
+if (apiReady()) {
   boot();
 } else {
   window.addEventListener('pywebviewready', boot);
   // 兜底：某些版本不触发该事件
   let tries = 0;
   const t = setInterval(() => {
-    if (window.pywebview && window.pywebview.api) { clearInterval(t); boot(); }
+    if (apiReady()) { clearInterval(t); boot(); }
     else if (++tries > 60) { clearInterval(t); $('#envTxt').textContent = 'API 未就绪'; }
   }, 100);
 }

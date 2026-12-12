@@ -430,8 +430,8 @@ def run_one(
         if transcriber is None and not model_path and not os.path.isdir(topts.model):
             try:
                 from .models import ensure_model as _ensure
-                cache = opts.model_dir or os.path.join(
-                    os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models")
+                from .paths import app_dir as _app_dir
+                cache = opts.model_dir or os.path.join(_app_dir(), "models")
                 p = _ensure(topts.model, cache_dir=cache, verbose=False)
                 tr = Transcriber(topts, verbose=False, model_path=p)
             except Exception as e:

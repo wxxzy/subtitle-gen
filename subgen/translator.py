@@ -257,9 +257,8 @@ class OfflineTranslator(TranslatorBase):
         return f"translate-{self.opts.src}_{self.opts.dst}"
 
     def _cache_dir(self) -> str:
-        root = self.opts.model_dir or os.path.join(
-            os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "models", "mt"
-        )
+        from .paths import app_dir as _app_dir
+        root = self.opts.model_dir or os.path.join(_app_dir(), "models", "mt")
         return os.path.join(root, f"{self.opts.src}-{self.opts.dst}")
 
     def ensure_model(self) -> str:

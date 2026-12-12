@@ -29,7 +29,9 @@ from .reporter import CallbackReporter, Cancelled, Progress
 from .tasks import RunOptions, run_one
 from .translator import make_translator, norm_lang, TranslateOptions
 
-APP_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+from .paths import app_dir as _app_dir
+
+APP_DIR = _app_dir()
 MODEL_DIR = os.path.join(APP_DIR, "models")
 SETTINGS_FILE = os.path.join(APP_DIR, ".gui_settings.json")
 
@@ -86,16 +88,29 @@ class GuiApi:
         # 事件队列：后台线程写入，前端通过 poll_events 取走（见 _emit 的注释）
         self._events: List[Dict[str, Any]] = []
         self._ev_lock = threading.Lock()
+        # 关闭守门：_quitting 由 quit_app() 置位，closing 回调见到即放行；
+        # _close_confirm 防止连点关闭重复弹确认框。
+        self._quitting = False
+        self._close_confirm = False
 
     # ---------------------------------------------------------- 环境
 
     def get_env(self) -> Dict[str, Any]:
-        """给界面顶部显示的环境信息。"""
-        out: Dict[str, Any] = {"ffmpeg": True, "device": "cpu", "gpu_name": ""}
+        """给界面顶部显示的环境信息。
+
+        ok=False 表示「检测本身失败」，与「确实缺 ffmpeg」是两回事：
+        检测不出来时前端只给提示、仍允许启动，不能误报成环境缺件。
+        """
+        out: Dict[str, Any] = {"ok": True, "ffmpeg": True, "device": "cpu", "gpu_name": ""}
         try:
             FFmpeg()
-        except FFmpegNotFound:
+        except FFmpegNotFound as e:
+            # 异常自带安装指引（winget / gyan.dev），留给前端展示
             out["ffmpeg"] = False
+            out["error"] = str(e)
+        except Exception as e:
+            out["ok"] = False
+            out["error"] = "%s: %s" % (type(e).__name__, e)
         try:
             info = gpu_summary()
             if info.get("count", 0) > 0:
@@ -107,7 +122,74 @@ class GuiApi:
         out["version"] = __import__("subgen", fromlist=["__version__"]).__version__
         return out
 
+    # ---------------------------------------------------------- 提醒
+
+    def flash_taskbar(self) -> Dict[str, Any]:
+        """任务结束时闪烁任务栏按钮（前端只在窗口不在前台时调用）。
+
+        非 Windows、找不到窗口或调用失败都静默降级：提醒是锦上添花，
+        不能因为闪烁失败影响任务收尾。
+        """
+        if sys.platform != "win32":
+            return {"ok": False, "reason": "not-windows"}
+        try:
+            import ctypes
+            import ctypes.wintypes as wt
+
+            u = ctypes.windll.user32
+
+            class FLASHWINFO(ctypes.Structure):
+                _fields_ = [
+                    ("cbSize", wt.UINT),
+                    ("hwnd", wt.HWND),
+                    ("dwFlags", wt.DWORD),
+                    ("uCount", wt.UINT),
+                    ("dwTimeout", wt.DWORD),
+                ]
+
+            hit: List[int] = []
+
+            # 按标题找窗口：pywebview 不暴露 HWND，与 gui_main._raise_window 同路数
+            @ctypes.WINFUNCTYPE(ctypes.c_bool, wt.HWND, wt.LPARAM)
+            def _cb(hwnd, _lparam):
+                n = u.GetWindowTextLengthW(hwnd)
+                if n:
+                    buf = ctypes.create_unicode_buffer(n + 1)
+                    u.GetWindowTextW(hwnd, buf, n + 1)
+                    if "subgen" in buf.value.lower():
+                        hit.append(hwnd)
+                        return False
+                return True
+
+            u.EnumWindows(_cb, 0)
+            if not hit:
+                self._log_error("flash_taskbar: 未找到标题含 subgen 的窗口")
+                return {"ok": False, "reason": "window-not-found"}
+            # FLASHW_ALL | FLASHW_TIMERNOFG：一直闪到窗口被切到前台
+            info = FLASHWINFO(ctypes.sizeof(FLASHWINFO), hit[0],
+                              0x00000003 | 0x0000000C, 5, 0)
+            if not u.FlashWindowEx(ctypes.byref(info)):
+                self._log_error(f"flash_taskbar: FlashWindowEx 失败 hwnd={hit[0]}")
+                return {"ok": False, "reason": "flash-failed"}
+            return {"ok": True}
+        except Exception as e:
+            self._log_error(f"flash_taskbar: {type(e).__name__}: {e}")
+            return {"ok": False, "reason": "%s: %s" % (type(e).__name__, e)}
+
     # ---------------------------------------------------------- 文件
+
+    def file_exists(self, path: str) -> bool:
+        """重试/重新生成前校验源文件是否仍在。
+
+        文件被移动或删除时，直接启动任务只会跑一轮必失败的流程，
+        还会把队列行的状态改乱；这里先挡一道，由前端给出明确提示。
+        """
+        try:
+            return bool(path) and os.path.isfile(path)
+        except Exception:
+            # 校验不了就放行：交给任务去报真实错误。把权限/路径异常
+            # 一律当成「文件不存在」会把正常重试静默挡掉。
+            return True
 
     def pick_files(self) -> List[str]:
         if not get_window():
@@ -213,12 +295,15 @@ class GuiApi:
     # ---------------------------------------------------------- 校对工作台
 
     def open_review(self, video_path: str = "", sub_path: str = "",
-                    sub_paths: Optional[List] = None) -> Dict[str, Any]:
+                    sub_paths: Optional[List] = None,
+                    force: bool = False) -> Dict[str, Any]:
         """打开字幕校对工作台（独立窗口）。
 
         不传参数时，若队列里已有文件就用第一个。
         工作台是**独立窗口且全局只开一个**：反复点击会复用并刷新同一个窗口，
         不会堆出多个窗口，也不会让多个窗口共用同一份会话数据而串字幕。
+        force=False 且工作台有未保存修改时返回 need_confirm，由前端确认后
+        带 force=True 重入；此时不会改写工作台会话。
         """
         try:
             from .review import open_review as _open
@@ -239,8 +324,10 @@ class GuiApi:
             pass
 
         try:
-            ok = _open(vp, sub_path, sub_paths)
-            if not ok:
+            r = _open(vp, sub_path, sub_paths, force=force)
+            if isinstance(r, dict):
+                return r
+            if not r:
                 return {"ok": False, "error": "工作台界面文件缺失"}
             return {"ok": True}
         except Exception as e:
@@ -477,6 +564,66 @@ class GuiApi:
         if rep:
             rep.cancel()
         return {"ok": True}
+
+    def job_running(self) -> bool:
+        """是否有任务线程在跑（closing 回调用它决定是否拦截关闭）。"""
+        with self._lock:
+            t = self._job_thread
+        return bool(t and t.is_alive())
+
+    def is_quitting(self) -> bool:
+        """closing 回调：quit_app 已放行时直接允许关闭。"""
+        return self._quitting
+
+    def begin_close_guard(self) -> bool:
+        """closing 回调：首次拦截返回 True（需要弹窗），重复关闭返回 False。"""
+        with self._lock:
+            if self._close_confirm:
+                return False
+            self._close_confirm = True
+            return True
+
+    def close_cancelled(self) -> Dict[str, Any]:
+        """用户取消关闭：复位守门标志，下次关闭还能再弹确认框。"""
+        with self._lock:
+            self._close_confirm = False
+        return {"ok": True}
+
+    def cancel_and_wait(self, timeout: float = 10.0) -> Dict[str, Any]:
+        """取消当前任务并等待线程收尾。
+
+        timed_out=True 表示任务未在限时内结束；调用方应把「立即退出可能
+        丢进度」告知用户，由用户决定是否仍退出，而不是在这里悄悄关窗口。
+        """
+        t = self._job_thread
+        if not t or not t.is_alive():
+            return {"ok": True, "timed_out": False}
+        try:
+            self.cancel_job()
+            t.join(timeout)
+        except Exception as e:
+            self._log_error(f"关闭窗口：停止任务失败 {type(e).__name__}: {e}")
+            return {"ok": False, "timed_out": False,
+                    "error": f"{type(e).__name__}: {e}"}
+        timed_out = t.is_alive()
+        if timed_out:
+            self._log_error("关闭窗口：等待任务停止超时（%.0f 秒），交由用户决定是否退出" % timeout)
+        return {"ok": not timed_out, "timed_out": timed_out}
+
+    def quit_app(self) -> Dict[str, Any]:
+        """确认关闭后销毁主窗口。必须先置 _quitting，closing 回调才会放行。"""
+        w = get_window()
+        if w is None:
+            return {"ok": False, "error": "窗口未就绪"}
+        self._quitting = True
+        with self._lock:
+            self._close_confirm = False
+        try:
+            w.destroy()
+            return {"ok": True}
+        except Exception as e:
+            self._log_error(f"quit_app: {type(e).__name__}: {e}")
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     # ---- 内部：后台执行
     def _emit(self, js: str) -> None:
