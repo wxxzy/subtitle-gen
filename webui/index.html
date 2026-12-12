@@ -2208,6 +2208,54 @@ function initConfirm() {
   $('#cfMask').onclick = (e) => { if (e.target.id === 'cfMask') closeConfirm(false); };
 }
 
+// ---------- 运行中关闭主窗口 ----------
+// 由 Python 在 closing 拦截后从子线程 evaluate_js 触发；
+// 这里不能再走原生 focus/alert，只能复用自己的 modal。
+let closeDlgBusy = false;
+window.showCloseConfirm = function () {
+  if (closeDlgBusy) return;
+  closeDlgBusy = true;
+  const api = (window.pywebview && window.pywebview.api) || {};
+  confirmDialog({
+    title: '任务正在运行',
+    message: '关闭窗口会中断当前任务，已完成的部分会保留。确定要退出吗？',
+    okText: '停止并退出',
+    danger: true,
+  }).then(async (ok) => {
+    closeDlgBusy = false;
+    if (!ok) {
+      if (api.close_cancelled) api.close_cancelled();
+      return;
+    }
+    let trouble = '';
+    try {
+      const r = api.cancel_and_wait ? await api.cancel_and_wait(10) : null;
+      if (r && r.error) trouble = '停止请求失败：' + r.error;
+      else if (r && r.timed_out) trouble = '已请求停止任务，但 10 秒内未结束';
+    } catch (e) {
+      trouble = '停止请求失败：' + e;
+    }
+    if (trouble) {
+      // toast 后立刻 destroy 用户根本看不到提示；这里再确认一次，
+      // 既让异常/超时可见，也把「丢弃进度」的最终决定权交回用户。
+      const go = await confirmDialog({
+        title: '任务未能停止',
+        message: trouble + '。立即退出可能丢失正在写入的文件，仍要退出吗？',
+        okText: '仍要退出',
+        danger: true,
+      });
+      if (!go) {
+        if (api.close_cancelled) api.close_cancelled();
+        return;
+      }
+    }
+    if (api.quit_app) await api.quit_app();
+  }).catch(() => {
+    closeDlgBusy = false;
+    if (api.close_cancelled) api.close_cancelled();
+  });
+};
+
 // 收集某个视频对应的**全部**语种字幕（源语言 / 译文 / 双语）。
 // 只挑一份传给工作台，浮层就只会有一种语言 —— 这正是"预览只看到一种"的根因。
 function subsFor(f) {

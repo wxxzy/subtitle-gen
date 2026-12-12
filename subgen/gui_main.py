@@ -166,6 +166,24 @@ def main() -> int:
     set_window(window)
     _log(f"窗口已创建 {time.time() - t0:.2f}s")
 
+    def _on_closing(*_args):
+        """运行中关闭主窗口前先确认，避免误点关闭后丢掉整队进度。"""
+        if api.is_quitting():
+            return True
+        if not api.job_running():
+            return True
+        if api.begin_close_guard():
+            # closing 回调在 UI 线程内联执行：这里同步 evaluate_js 会自锁死锁。
+            # 先返回 False 放行 UI 线程，再由子线程触发前端确认框。
+            threading.Thread(
+                target=lambda: window.evaluate_js(
+                    "window.showCloseConfirm && window.showCloseConfirm()"),
+                daemon=True, name="close-confirm",
+            ).start()
+        return False
+
+    window.events.closing += _on_closing
+
     # 拖放：pywebview 不暴露拖放接口，挂 WinForms 的 DragDrop 事件补上
     def on_dropped(paths):
         api.push_dropped(paths)

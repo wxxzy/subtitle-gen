@@ -88,6 +88,10 @@ class GuiApi:
         # 事件队列：后台线程写入，前端通过 poll_events 取走（见 _emit 的注释）
         self._events: List[Dict[str, Any]] = []
         self._ev_lock = threading.Lock()
+        # 关闭守门：_quitting 由 quit_app() 置位，closing 回调见到即放行；
+        # _close_confirm 防止连点关闭重复弹确认框。
+        self._quitting = False
+        self._close_confirm = False
 
     # ---------------------------------------------------------- 环境
 
@@ -555,6 +559,66 @@ class GuiApi:
         if rep:
             rep.cancel()
         return {"ok": True}
+
+    def job_running(self) -> bool:
+        """是否有任务线程在跑（closing 回调用它决定是否拦截关闭）。"""
+        with self._lock:
+            t = self._job_thread
+        return bool(t and t.is_alive())
+
+    def is_quitting(self) -> bool:
+        """closing 回调：quit_app 已放行时直接允许关闭。"""
+        return self._quitting
+
+    def begin_close_guard(self) -> bool:
+        """closing 回调：首次拦截返回 True（需要弹窗），重复关闭返回 False。"""
+        with self._lock:
+            if self._close_confirm:
+                return False
+            self._close_confirm = True
+            return True
+
+    def close_cancelled(self) -> Dict[str, Any]:
+        """用户取消关闭：复位守门标志，下次关闭还能再弹确认框。"""
+        with self._lock:
+            self._close_confirm = False
+        return {"ok": True}
+
+    def cancel_and_wait(self, timeout: float = 10.0) -> Dict[str, Any]:
+        """取消当前任务并等待线程收尾。
+
+        timed_out=True 表示任务未在限时内结束；调用方应把「立即退出可能
+        丢进度」告知用户，由用户决定是否仍退出，而不是在这里悄悄关窗口。
+        """
+        t = self._job_thread
+        if not t or not t.is_alive():
+            return {"ok": True, "timed_out": False}
+        try:
+            self.cancel_job()
+            t.join(timeout)
+        except Exception as e:
+            self._log_error(f"关闭窗口：停止任务失败 {type(e).__name__}: {e}")
+            return {"ok": False, "timed_out": False,
+                    "error": f"{type(e).__name__}: {e}"}
+        timed_out = t.is_alive()
+        if timed_out:
+            self._log_error("关闭窗口：等待任务停止超时（%.0f 秒），交由用户决定是否退出" % timeout)
+        return {"ok": not timed_out, "timed_out": timed_out}
+
+    def quit_app(self) -> Dict[str, Any]:
+        """确认关闭后销毁主窗口。必须先置 _quitting，closing 回调才会放行。"""
+        w = get_window()
+        if w is None:
+            return {"ok": False, "error": "窗口未就绪"}
+        self._quitting = True
+        with self._lock:
+            self._close_confirm = False
+        try:
+            w.destroy()
+            return {"ok": True}
+        except Exception as e:
+            self._log_error(f"quit_app: {type(e).__name__}: {e}")
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
     # ---- 内部：后台执行
     def _emit(self, js: str) -> None:
