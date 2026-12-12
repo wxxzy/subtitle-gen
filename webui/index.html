@@ -2182,12 +2182,19 @@ function initPreview() {
 // 危险操作（清空队列 / 恢复默认 / 运行中关闭）统一走这里：
 // 自绘 modal 支持两行文案和红色确认键，pywebview 原生确认只有两选一且不可控样式。
 let cfResolve = null;
+let cfOpt = null;
 function confirmDialog(opt) {
   return new Promise((resolve) => {
     // 已有确认框挂起（正常鼠标路径被遮罩挡住，但快捷键/后续 R5 关闭拦截
     // 可能从别的入口触发）：先按「取消」结算旧的，避免它的调用方永久挂起。
-    if (cfResolve) closeConfirm(false);
+    if (cfResolve) {
+      const oldOpt = cfOpt;
+      closeConfirm(false);
+      // 通知旧调用方「你是被抢占的」，别把抢占误报成用户主动取消
+      if (oldOpt && oldOpt.onPreempt) { try { oldOpt.onPreempt(); } catch (e) {} }
+    }
     cfResolve = resolve;
+    cfOpt = opt || {};
     $('#cfTitle').textContent = (opt && opt.title) || '确认';
     $('#cfMsg').textContent = (opt && opt.message) || '';
     const ok = $('#cfOk');
@@ -2200,6 +2207,7 @@ function closeConfirm(v) {
   $('#cfMask').classList.remove('on');
   const r = cfResolve;
   cfResolve = null;
+  cfOpt = null;
   if (r) r(!!v);
 }
 function initConfirm() {
@@ -2278,6 +2286,37 @@ function subsFor(f) {
   return subs;
 }
 
+// 切换校对会话前先确认：工作台有未保存修改时后端返回 need_confirm，
+// 用户确认后才带 force=True 重入（force 会丢弃工作台里的未保存改动）。
+let reviewSwitchBusy = false;   // 覆盖整个确认+重入链路，防止二次 prepare/load_url
+async function openReviewWithConfirm(video, sub, subs){
+  if (reviewSwitchBusy) return { ok: false, busy: true };
+  reviewSwitchBusy = true;
+  try {
+    const call = (force) => window.pywebview.api.open_review(video, sub, subs, !!force);
+    let r = await call(false);
+    if (r && r.need_confirm){
+      const target = video ? baseName(video) : '工作台选定的文件';
+      let preempted = false;   // 被其它确认框（如关窗确认）抢占，不算用户取消
+      const go = await confirmDialog({
+        title: '工作台有未保存的修改',
+        message: `切换会话会丢弃校对工作台里未保存的修改，已保存的内容不受影响。要切换到「${target}」吗？`,
+        okText: '丢弃并切换',
+        danger: true,
+        onPreempt: () => { preempted = true; },
+      });
+      if (!go) {
+        if (!preempted) toast('已取消切换校对会话', 'warn');
+        return { ok: false, cancelled: true };
+      }
+      r = await call(true);
+    }
+    return r;
+  } finally {
+    reviewSwitchBusy = false;
+  }
+}
+
 // 从预览弹层打开校对工作台，带上这条视频和刚生成的字幕。
 // 工作台里可以改字幕位置/字体/颜色、看实时浮层，并按同样样式合成视频。
 async function openStylePreview() {
@@ -2291,12 +2330,13 @@ async function openStylePreview() {
   const subs = subsFor(f);
   $('#mask').classList.remove('on');
   try {
-    const r = await window.pywebview.api.open_review(f.path, subs[0] || '', subs);
+    const r = await openReviewWithConfirm(f.path, subs[0] || '', subs);
     if (r && r.ok) {
       logLine(`已打开样式预览：${f.name} · ${subs.length} 条字幕轨`, 'ok');
-    } else if (r && r.need_confirm) {
-      // patch5b 会换成确认弹层；先避免误报成「打开失败」
-      toast('校对工作台有未保存的修改，请先在工作台里保存或关闭', 'warn');
+    } else if (r && r.cancelled) {
+      logLine('已取消切换校对会话（工作台有未保存修改）', 'warn');
+    } else if (r && r.busy) {
+      logLine('正在切换校对会话，请稍候', 'info');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
@@ -2381,13 +2421,14 @@ async function openReview() {
   }
   const subs = subsFor(doneFile || S.queue[0]);
   try {
-    const r = await window.pywebview.api.open_review(video, subs[0] || '', subs);
+    const r = await openReviewWithConfirm(video, subs[0] || '', subs);
     if (r && r.ok) {
       logLine('已打开字幕校对工作台', 'ok');
       toast('校对工作台已打开（独立窗口）', 'ok');
-    } else if (r && r.need_confirm) {
-      // patch5b 会换成确认弹层；先避免误报成「打开失败」
-      toast('校对工作台有未保存的修改，请先在工作台里保存或关闭', 'warn');
+    } else if (r && r.cancelled) {
+      logLine('已取消切换校对会话（工作台有未保存修改）', 'warn');
+    } else if (r && r.busy) {
+      logLine('正在切换校对会话，请稍候', 'info');
     } else {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
