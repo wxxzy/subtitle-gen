@@ -33,27 +33,32 @@ PRESETS: dict[str, ModelPreset] = {
         "turbo", "deepdml/faster-whisper-large-v3-turbo-ct2",
         "large-v3-turbo（推荐）", 2.5,
         "4 层解码器，速度约为 large-v3 的 3~5 倍，精度几乎持平；中英混排首选",
-        ("large-v3-turbo", "large_turbo"),
+        ("large-v3-turbo", "large_turbo", "faster-whisper-large-v3-turbo"),
     ),
     "large": ModelPreset(
         "large", "Systran/faster-whisper-large-v3",
         "large-v3（最准）", 4.7,
         "精度天花板，慢一些；对难缠音频、专业术语场景更适合",
-        ("large-v3", "large-v3"),
+        # 裸名也要认：faster-whisper 生态习惯直接写 faster-whisper-large-v3，
+        # 不映射的话会原样当 HF repo 查 -> 404 -> 报"网络不通/仓库名有误"。
+        ("large-v3", "large-v3", "faster-whisper-large-v3"),
     ),
     "medium": ModelPreset(
         "medium", "Systran/faster-whisper-medium",
         "medium（均衡）", 2.5,
         "老显卡或显存紧张时的稳妥选择",
+        ("faster-whisper-medium",),
     ),
     "small": ModelPreset(
         "small", "Systran/faster-whisper-small",
         "small（轻量）", 1.2,
         "480 MB，最快；适合先看效果或纯 CPU 场景",
+        ("faster-whisper-small",),
     ),
     "base": ModelPreset(
         "base", "Systran/faster-whisper-base",
         "base（极速）", 0.6, "极小体积，精度有限，适合草稿",
+        ("faster-whisper-base",),
     ),
 }
 
@@ -69,7 +74,14 @@ def resolve_model(spec: str) -> str:
     """把用户输入的别名解析成模型仓库名；无法识别时原样返回（当作本地路径/HF repo）。"""
     if not spec:
         return PRESETS["turbo"].repo
-    return PRESETS[ALIASES[spec.lower()]].repo if spec.lower() in ALIASES else spec
+    key = spec.lower().strip()
+    if key in ALIASES:
+        return PRESETS[ALIASES[key]].repo
+    # 兜底：任何 `faster-whisper-<size>` 裸名都补上 Systran/ 组织前缀。
+    # 覆盖将来新增的尺寸，避免再出现"仓库名有误"这种莫名其妙的报错。
+    if key.startswith("faster-whisper-"):
+        return "Systran/" + spec.strip()
+    return spec
 
 
 # --------------------------------------------------------------- 设备探测
@@ -185,9 +197,29 @@ def ensure_model(
     endpoint = (os.environ.get("HF_ENDPOINT") or "https://huggingface.co").rstrip("/")
     target = os.path.join(cache_dir, model_dir_name(repo))
 
-    files = _list_repo_files(repo, endpoint)
+    # ★ 本地完整缓存优先 ★
+    # 之前先查网络、失败即抛错：机器断网或镜像临时抽风时，哪怕磁盘上已经有
+    # 下载好的完整模型也照报"网络不通"，用户被白白卡住。先按已知文件清单
+    # 校验；没有清单（离线）就按"model.bin 存在且够大"判定可用。
+    if _valid_model_dir(target):
+        if _local_model_usable(target):
+            if verbose:
+                print(f"[模型] 命中本地缓存（离线可用）：{target}")
+            return os.path.abspath(target)
+
+    files = _list_repo_files_multi(repo, endpoint)
     if not files:
-        raise RuntimeError(f"无法获取模型文件清单：{repo}（网络不通或仓库名有误）")
+        # 网络全挂，但本地只要有 model.bin 就让它跑起来 —— 宁可极小概率
+        # 因缺小文件报错，也好过断网时完全没法用。
+        if _valid_model_dir(target):
+            if verbose:
+                print(f"[模型] 网络不可用，使用本地已有模型：{target}")
+            return os.path.abspath(target)
+        raise RuntimeError(
+            f"无法获取模型文件清单：{repo}（网络不通或仓库名有误）。\n"
+            f"本地也没有可用模型：{target}\n"
+            f"请检查网络，或把模型目录放到：{cache_dir}"
+        )
 
     if _dir_matches(target, files):
         if verbose:
@@ -270,6 +302,39 @@ def ensure_model(
     if verbose:
         print(f"[模型] 就绪：{target}")
     return os.path.abspath(target)
+
+
+def _list_repo_files_multi(repo: str, endpoint: str) -> list[tuple[str, int]]:
+    """依次尝试镜像与官方源取文件清单，任一成功即返回。
+
+    单一镜像挂掉时不再直接失败 —— 两台源同时不可用的概率远小于一台。
+    """
+    endpoints = [endpoint]
+    for ep in ("https://hf-mirror.com", "https://huggingface.co"):
+        if ep not in endpoints:
+            endpoints.append(ep)
+    for ep in endpoints:
+        files = _list_repo_files(repo, ep)
+        if files:
+            return files
+    return []
+
+
+def _local_model_usable(d: str) -> bool:
+    """离线时判断本地模型目录是否可用。
+
+    严格校验需要网络拿文件清单；离线时退一步：model.bin + tokenizer +
+    config 都在且 model.bin 足够大（>10MB），就认为能用。
+    """
+    if not _valid_model_dir(d):
+        return False
+    try:
+        if os.path.getsize(os.path.join(d, "model.bin")) <= 10 * 1024 * 1024:
+            return False
+        essentials = ("config.json", "tokenizer.json", "vocabulary.json", "tokenizer.model")
+        return any(os.path.isfile(os.path.join(d, f)) for f in essentials)
+    except OSError:
+        return False
 
 
 def _list_repo_files(repo: str, endpoint: str) -> list[tuple[str, int]]:
