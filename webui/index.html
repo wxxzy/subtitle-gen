@@ -195,7 +195,11 @@ button.icon-only svg{margin:0}
   border:1px solid var(--line);background:#fff;color:var(--ink2);
   padding:2px 8px;border-radius:7px;font-size:11.5px;line-height:1.5;flex-shrink:0;
 }
-.q-pv:hover,.q-re.retry:hover{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
+.q-pv:hover,.q-re.retry:hover,.q-rv:hover{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
+.q-rv{
+  border:1px solid #cddcf7;background:var(--brand-soft);color:var(--brand-d);
+  padding:2px 8px;border-radius:7px;font-size:11.5px;line-height:1.5;flex-shrink:0;font-weight:600;
+}
 .q-prog{height:3px;background:#e8edf4;border-radius:2px;overflow:hidden;margin-top:5px}
 .q-prog i{display:block;height:100%;background:linear-gradient(90deg,#5b85f8,#3b6ef5);
   border-radius:2px;transition:width .3s ease}
@@ -371,6 +375,25 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
 .cue-src{font-size:13px;color:var(--ink);line-height:1.65}
 .cue-tr{font-size:12.5px;color:var(--brand-d);line-height:1.65;margin-top:3px}
 .cue-lang{display:inline-block;min-width:30px;margin-right:7px;font-size:10.5px;letter-spacing:.5px;color:var(--ink3);vertical-align:1px}
+
+/* 校对文件选择 */
+.pick-item{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;margin:6px 0;
+  border:1px solid var(--line);border-radius:var(--r-s);background:#fbfcfe;
+  cursor:pointer;transition:all .13s;
+}
+.pick-item:hover{background:var(--brand-soft);border-color:#bcd0fb}
+.pick-item .pi-ico{
+  width:26px;height:26px;border-radius:7px;flex-shrink:0;
+  background:#eef3ff;color:var(--brand-d);
+  display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;
+}
+.pick-item .pi-main{flex:1;min-width:0}
+.pick-item .pi-name{font-size:13px;font-weight:600;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-item .pi-dir{font-size:11px;color:var(--ink3);margin-top:1px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-item .pi-go{font-size:11.5px;color:var(--brand-d);flex-shrink:0}
 
 /* ---------- Toast ---------- */
 #toasts{position:fixed;bottom:96px;right:24px;display:flex;flex-direction:column;
@@ -827,6 +850,20 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
   </div>
 </div>
 
+<!-- 校对文件选择弹层（批量生成后，从已完成文件里挑一条进入工作台） -->
+<div class="mask" id="pickMask">
+  <div class="modal pick">
+    <div class="modal-hd">
+      <h3>选择要校对的字幕</h3>
+      <span class="cnt" id="pickCnt" style="font-size:11.5px;color:var(--ink3)"></span>
+      <div class="sp" style="margin-left:auto"></div>
+      <button class="ghost icon-only" id="pickClose" title="取消"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="modal-bd" id="pickList"></div>
+    <div class="modal-ft"><button id="pickCancel">取消</button></div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 <input type="file" id="fpick" multiple accept="video/*,audio/*">
 
@@ -1105,6 +1142,7 @@ function renderQueue() {
         ${err}${prog}
       </div>
       ${st==='done'?`<button class="q-pv" data-pv="${f.id}" title="预览这条的字幕">预览</button>
+      <button class="q-rv" data-rv="${f.id}" title="校对这条字幕（打开工作台）">校对</button>
       <button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
       </button>`:''}
@@ -1130,6 +1168,14 @@ function bindQueueEvents() {
       const id = +b.dataset.del;
       S.queue = S.queue.filter(f => f.id !== id);
       renderQueue();
+    };
+  });
+  // 已完成行的直接校对入口（一步打开工作台，不用先预览再点样式预览）
+  $$('#qList [data-rv]').forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const f = S.queue.find(x => x.id === +b.dataset.rv);
+      if (f) reviewGate(() => reviewFile(f));
     };
   });
   // 重新生成 / 重试（已完成行与失败行共用）
@@ -1989,7 +2035,12 @@ window.onFileDone = function (d) {
     f.msg = d.ok ? '已完成' : '失败';
     f.errorMsg = d.ok ? '' : (d.error || '未知错误');
   }
-  if (d.outputs && d.outputs.length) S.outputs.push(...d.outputs);
+  if (d.outputs && d.outputs.length) {
+    S.outputs.push(...d.outputs);
+    // 按文件记住自己的产出：自定义输出目录时字幕不在视频旁边，
+    // subsFor 优先用它，避免按视频目录找不到。
+    if (f) f.outputs = d.outputs.slice();
+  }
   // 预览按行缓存：每个文件记住自己的字幕预览。
   // 之前只写全局 S.preview 且仅保留第一份，多文件时点第 2 行起看到的都是第 1 个文件的内容。
   if (f) f.preview = (d.preview || []).slice();
@@ -2033,7 +2084,7 @@ window.onFileDone = function (d) {
     if (ico) ico.parentElement.classList.toggle('done', !!d.ok);
     // 操作区随状态即时更新：预览（成功）/ 重试（失败）按钮在本轮任务内就要可用，
     // 不能等 onJobDone 的整表 renderQueue 才出现（多文件队列过程中会一直点不到）。
-    row.querySelectorAll('.q-pv, .q-re').forEach(b => b.remove());
+    row.querySelectorAll('.q-pv, .q-rv, .q-re').forEach(b => b.remove());
     const xBtn = row.querySelector('.q-x');
     const addBtn = (btn) => { if (xBtn) row.insertBefore(btn, xBtn); else row.appendChild(btn); };
     if (d.ok) {
@@ -2041,6 +2092,11 @@ window.onFileDone = function (d) {
       pv.className = 'q-pv'; pv.dataset.pv = f.id; pv.title = '预览这条的字幕'; pv.textContent = '预览';
       pv.onclick = (e) => { e.stopPropagation(); showPreview(f); };
       addBtn(pv);
+      const rv = document.createElement('button');
+      rv.className = 'q-rv'; rv.dataset.rv = f.id; rv.title = '校对这条字幕（打开工作台）';
+      rv.textContent = '校对';
+      rv.onclick = (e) => { e.stopPropagation(); reviewGate(() => reviewFile(f)); };
+      addBtn(rv);
       const re = document.createElement('button');
       re.className = 'q-re'; re.dataset.re = f.id; re.title = '按当前设置重新生成（覆盖原字幕）';
       re.disabled = S.running;
@@ -2295,9 +2351,17 @@ window.showCloseConfirm = function () {
 function subsFor(f) {
   if (!f || !f.path) return [];
   const base = baseName(f.path).replace(/\.[^.]+$/, '');
+  // 递归扫描后不同子目录可能有同名视频（lesson1/a.mp4、lesson2/a.mp4）。
+  // 只在**视频所在目录**里找字幕，否则会把别的目录同名文件的字幕一起带进工作台。
+  // 有本文件产出时用它（自定义输出目录场景）；否则退回全局表 + 目录限定
+  const ownOutputs = !!(f.outputs && f.outputs.length);
+  const pool = ownOutputs ? f.outputs : S.outputs;
+  const ownerDir = dirOf(f.path);
   const seen = new Set(), subs = [];
-  S.outputs.forEach(p => {
+  pool.forEach(p => {
     if (!/\.(srt|ass|vtt)$/i.test(p)) return;
+    // 全局表才需要目录隔离；本文件产出已精确归属，不必再按目录筛
+    if (!ownOutputs && ownerDir && dirOf(p) !== ownerDir) return;
     // 必须「视频主名」后紧跟 . 才是这条视频的字幕；用 includes 会把
     // 「第8课」这类前缀相同的其它视频字幕也当成同一条带进工作台。
     const nm = baseName(p);
@@ -2434,23 +2498,20 @@ function reviewGate(fn){
   finally { setTimeout(() => { reviewOpening = false; }, 900); }
 }
 
-// 目的是"对着音轨逐句修正"，所以进入时要带上视频和刚生成的字幕。
-async function openReview() {
-  // 优先用已完成任务的文件；没有就用队列第一个
-  let video = '';
-  const doneFile = S.queue.find(f => f.status === 'done');
-  if (doneFile) video = doneFile.path;
-  else if (S.queue.length) video = S.queue[0].path;
-
-  if (!video) {
-    toast('请先添加一个视频，或在工作台里手动选择文件', 'err');
+// 打开指定文件的校对工作台（队列行「校对」按钮与文件选择器共用）
+async function reviewFile(f) {
+  if (!f || !f.path) { toast('找不到对应的源文件，请重新加入队列', 'err'); return; }
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.file_exists) {
+    let exists = true;
+    try { exists = await window.pywebview.api.file_exists(f.path); } catch (e) {}
+    if (!exists) { toast('文件不存在：' + f.name, 'err'); return; }
   }
-  const subs = subsFor(doneFile || S.queue[0]);
+  const subs = subsFor(f);
   try {
-    const r = await openReviewWithConfirm(video, subs[0] || '', subs);
+    const r = await openReviewWithConfirm(f.path, subs[0] || '', subs);
     if (r && r.ok) {
-      logLine('已打开字幕校对工作台', 'ok');
-      toast('校对工作台已打开（独立窗口）', 'ok');
+      logLine(`已打开字幕校对工作台：${f.name}`, 'ok');
+      toast(`校对工作台已打开：${f.name}`, 'ok');
     } else if (r && r.cancelled) {
       logLine('已取消切换校对会话（工作台有未保存修改）', 'warn');
     } else if (r && r.busy) {
@@ -2459,6 +2520,51 @@ async function openReview() {
       toast('打开失败：' + ((r && r.error) || '未知错误'), 'err');
     }
   } catch (e) { toast('打开失败：' + e, 'err'); }
+}
+
+// 批量生成后从已完成文件里挑一条。单条时直接进，不打断用户。
+async function openReview() {
+  const done = S.queue.filter(f => f.status === 'done');
+  if (done.length <= 1) {
+    const f = done[0] || S.queue[0];
+    if (!f) { toast('请先添加一个视频，或在工作台里手动选择文件', 'err'); return; }
+    await reviewFile(f);
+    return;
+  }
+  const picked = await pickReviewFile(done);
+  if (picked) await reviewFile(picked);
+}
+
+// 文件选择器：显示子目录，方便递归扫描后区分同名文件
+function pickReviewFile(files) {
+  return new Promise((resolve) => {
+    const list = $('#pickList');
+    $('#pickCnt').textContent = `${files.length} 个已完成`;
+    list.innerHTML = files.map(f => `
+      <div class="pick-item" data-id="${f.id}">
+        <div class="pi-ico">${(f.ext||'').replace('.','').toUpperCase().slice(0,4)||'?'}</div>
+        <div class="pi-main">
+          <div class="pi-name" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</div>
+          <div class="pi-dir">${f.rel ? '📁 ' + escapeHtml(f.rel) : escapeHtml(dirOf(f.path))}</div>
+        </div>
+        <span class="pi-go">校对 →</span>
+      </div>`).join('');
+    $('#pickMask').classList.add('on');
+    let done = false;
+    const finish = (f) => {
+      if (done) return;
+      done = true;
+      $('#pickMask').classList.remove('on');
+      resolve(f || null);
+    };
+    list.onclick = (e) => {
+      const el = e.target.closest('.pick-item');
+      if (!el) return;
+      finish(files.find(x => x.id === +el.dataset.id) || null);
+    };
+    $('#pickClose').onclick = $('#pickCancel').onclick = () => finish(null);
+    $('#pickMask').onclick = (e) => { if (e.target.id === 'pickMask') finish(null); };
+  });
 }
 
 // ---------- 启动 ----------
