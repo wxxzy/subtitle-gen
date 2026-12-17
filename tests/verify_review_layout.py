@@ -37,6 +37,12 @@ JS = r"""
   const R = {};
   try {
     R.cols = ['.left','.center','.side'].map(s => !!document.querySelector(s));
+    // 右栏必须是 .main 的直接子元素，不能嵌在 .center 里面（否则样式面板会掉到字幕列表下方）
+    const cEl = document.querySelector('.center'), sEl = document.querySelector('.side');
+    R.sideSibling = !!(sEl && cEl && sEl.parentElement === cEl.parentElement
+                       && sEl.parentElement.classList.contains('main'));
+    R.sideRightOfCenter = !!(cEl && sEl && sEl.getBoundingClientRect().left
+                             >= cEl.getBoundingClientRect().right - 2);
     R.exportBtn = !!document.getElementById('btnExport');
     R.tabs = Array.from(document.querySelectorAll('#spTabs button')).map(b => b.textContent.trim());
     R.panes = Array.from(document.querySelectorAll('#stylePanel .tab-pane')).map(p => p.dataset.pane);
@@ -91,7 +97,7 @@ JS = r"""
     // 顶栏导出视频 -> 调合成（stRender 已绑定，这里只断言按钮存在且不报错）
     R.timelineSearch = !!document.getElementById('tlSearch');
 
-    R.ok = R.cols.every(Boolean) && R.exportBtn
+    R.ok = R.cols.every(Boolean) && R.sideSibling && R.sideRightOfCenter && R.exportBtn
         && R.tabs.join(',') === '样式,合成' && R.panes.join(',') === 'style,export'
         && R.cardCount === 2 && R.readonly && R.bilingual
         && R.editableAfterPen && R.afterDelete === 1 && R.afterUndo === 2
@@ -156,7 +162,7 @@ def main() -> int:
         print(f"  FAIL  读取结果失败：{e}")
         return 1
 
-    for k in ("cols", "exportBtn", "tabs", "panes", "cardCount", "readonly",
+    for k in ("cols", "sideSibling", "sideRightOfCenter", "exportBtn", "tabs", "panes", "cardCount", "readonly",
               "transTexts", "editableAfterPen", "afterDelete", "afterUndo",
               "exportPaneShown", "stylePaneHidden", "timelineSearch"):
         print(f"  {k}: {json.dumps(d.get(k), ensure_ascii=False)}")

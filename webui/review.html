@@ -27,35 +27,38 @@ body{
 ::-webkit-scrollbar-thumb:hover{background:#adb7c4;background-clip:content-box}
 
 /* ---------------- 布局 ---------------- */
-.app{display:flex;flex-direction:column;height:100vh}
+.app{display:flex;flex-direction:column;height:100vh;background:var(--bg)}
 
 .top{
-  display:flex;align-items:center;gap:10px;padding:10px 16px;
+  display:flex;align-items:center;gap:11px;padding:9px 18px;
   background:var(--card);border-bottom:1px solid var(--line);flex-shrink:0;
 }
 .logo{
-  width:30px;height:30px;border-radius:9px;flex-shrink:0;
+  width:34px;height:34px;border-radius:10px;flex-shrink:0;
   background:linear-gradient(135deg,#4f7df7,#2c58d6);color:#fff;
-  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:13px;
-  box-shadow:0 2px 8px rgba(59,110,245,.28);
+  display:flex;align-items:center;justify-content:center;font-weight:800;font-size:15px;
+  box-shadow:0 2px 8px rgba(59,110,245,.26);
 }
-.brand{font-size:14.5px;font-weight:700}
-.brand small{font-weight:400;color:var(--ink3);font-size:11.5px;margin-left:7px}
+.brand{font-size:15px;font-weight:700;line-height:1.25}
+.brand small{display:block;font-weight:400;color:var(--ink3);font-size:11px;margin:1px 0 0}
 .top-mid{flex:1;min-width:0;display:flex;align-items:center;gap:8px;justify-content:center}
 .file-chip{
   display:flex;align-items:center;gap:6px;max-width:520px;
-  background:#f4f6fa;border:1px solid var(--line);border-radius:8px;
-  padding:4px 10px;font-size:12px;color:var(--ink2);
+  background:#f4f5f8;border:1px solid #eef0f4;border-radius:8px;
+  padding:5px 12px;font-size:12px;color:var(--ink2);
 }
-.file-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.top-right{display:flex;gap:7px;align-items:center;flex-shrink:0}
+.file-chip .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--ink)}
+.file-chip .chip-x{color:var(--ink3);font-size:13px;line-height:1;margin-left:2px}
+.top-right{display:flex;gap:8px;align-items:center;flex-shrink:0}
+.top-right button{padding:6px 14px;border-radius:9px;border-color:#dfe4ec;color:var(--ink)}
+.top-right button.primary{border-color:transparent;color:#fff}
 
 button{
   font-family:inherit;font-size:12.5px;cursor:pointer;
-  border:1px solid var(--line);background:#fff;color:var(--ink2);
+  border:1px solid #dfe4ec;background:#fff;color:var(--ink2);
   border-radius:8px;padding:5px 12px;font-weight:500;transition:all .13s;white-space:nowrap;
 }
-button:hover{background:#f7f9fc;border-color:#d3dae4;color:var(--ink)}
+button:hover{background:#f7f9fc;border-color:#cfd7e3;color:var(--ink)}
 button:active{transform:translateY(1px)}
 button:disabled{opacity:.45;cursor:not-allowed;transform:none}
 button.primary{
@@ -69,24 +72,26 @@ button svg{width:13px;height:13px;vertical-align:-2px;margin-right:5px}
 button.icon-only{padding:5px 7px}
 button.icon-only svg{margin:0}
 
-.main{display:flex;gap:0;flex:1;min-height:0;overflow:hidden}
+.main{display:flex;gap:12px;flex:1;min-height:0;overflow:hidden;padding:12px 12px 10px;background:var(--bg)}
 
 /* ---------------- 三栏：播放器 / 字幕列表 / 轨道与样式 ---------------- */
-.left{
-  flex:0 0 34%;min-width:300px;max-width:620px;
-  display:flex;flex-direction:column;border-right:1px solid var(--line);
-  background:var(--card);min-height:0;
+.left,.center,.side{
+  background:var(--card);border:1px solid var(--line);border-radius:14px;
+  min-height:0;overflow:hidden;box-shadow:0 1px 2px rgba(20,30,60,.03);
 }
-/* 中栏与右栏共用 r-head/cue 样式；中栏自适应，右栏固定宽度 */
-.center{flex:1;min-width:320px;display:flex;flex-direction:column;background:var(--card)}
+.left{
+  flex:0 0 32.5%;min-width:290px;max-width:560px;
+  display:flex;flex-direction:column;
+}
+.center{flex:1;min-width:340px;display:flex;flex-direction:column}
 .side{
-  flex:0 0 290px;min-width:250px;max-width:360px;
-  display:flex;flex-direction:column;border-left:1px solid var(--line);
-  background:var(--card);min-height:0;
+  flex:0 0 23%;min-width:264px;max-width:330px;
+  display:flex;flex-direction:column;padding:14px 16px 12px;
 }
 .stage{
-  flex:1;min-height:0;background:#0e1118;display:flex;
+  flex:1;min-height:0;background:#15171d;display:flex;
   align-items:center;justify-content:center;position:relative;overflow:hidden;
+  margin:10px 10px 0;border-radius:11px;
 }
 .stage video{max-width:100%;max-height:100%;outline:none;display:block}
 .stage audio{width:100%;padding:0 24px}
@@ -116,32 +121,57 @@ button.icon-only svg{margin:0}
 .ov-group div + div{margin-top:4px}
 .ov-group.hide{display:none}
 
-/* 字幕轨面板 */
+/* 字幕轨面板（设计：标题 + 蓝色「+ 添加」；卡片含眼睛图标/名称/主轨徽标/蓝色方形勾选） */
 .track-bar{
-  flex-shrink:0;padding:9px 12px;border-bottom:1px solid var(--line);
-  background:#f7f9fc;display:flex;flex-direction:column;gap:6px;
-  max-height:210px;overflow:auto;
+  flex-shrink:0;padding:0 0 14px;border-bottom:1px solid var(--line2);
+  display:flex;flex-direction:column;gap:8px;
+  max-height:40%;overflow:auto;
 }
-.tb-head{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600;color:var(--ink2)}
-.tb-head .tb-count{font-weight:400;color:var(--ink3);font-size:11px}
+.tb-head{display:flex;align-items:center;gap:8px;font-size:14px;font-weight:700;color:var(--ink)}
+.tb-head .tb-count{display:none}
 .tb-head .grow{flex:1}
-.tb-head button{font-size:11.5px;padding:3px 9px}
-/* 轨道行改成「摘要行 + 按需展开的详细样式」：
-   旧版把 8 个控件塞进同一行，flex-wrap 后每轨占 2~3 行，210px 的面板
-   只能看到 2~3 条轨，多语种一多就没法管理。 */
-.tb-row{
-  font-size:11.5px;padding:4px 6px;border-radius:5px;
-  background:#fff;border:1px solid var(--line);
+.tb-head button.ghost{
+  color:var(--brand);font-size:13px;font-weight:500;padding:2px 4px;border-radius:6px;
 }
-.tb-row.primary{background:#eef4ff;border-color:#cddcf7}
-.tb-main{display:flex;align-items:center;gap:6px;min-width:0}
+.tb-head button.ghost:hover{background:var(--brand-soft);color:var(--brand-d)}
+#trackList{display:flex;flex-direction:column;gap:8px}
+.tb-row{
+  font-size:13px;padding:0;border-radius:10px;
+  background:#fff;border:1px solid #e6eaf1;
+  transition:background .12s,border-color .12s;
+}
+.tb-row.primary,.tb-row.editing{background:#f3f7ff;border-color:#d8e4fb}
+.tb-main{display:flex;align-items:center;gap:8px;min-width:0;padding:10px 12px;cursor:pointer}
+.tb-eye{color:#8d97a6;display:inline-flex;flex-shrink:0}
+.tb-eye svg{width:17px;height:17px;display:block}
+.tb-row.primary .tb-eye{color:#4a5a76}
 .tb-main .tb-label{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
-  font-weight:600;color:var(--ink)}
-.tb-row .tb-tag{font-size:10px;color:var(--ink3);font-weight:400;flex-shrink:0}
+  font-weight:500;color:var(--ink);font-size:13.5px}
+.tb-row .tb-tag{
+  font-size:10.5px;color:var(--brand-d);font-weight:500;flex-shrink:0;
+  background:#dbe7ff;border-radius:5px;padding:1px 7px;
+}
+.tb-row .tb-tag.tb-editing{background:#e3f6ea;color:#0f8f49}
+.tb-main label.tb-on-l{display:inline-flex;align-items:center;flex-shrink:0;margin-left:2px}
+.tb-row input.tb-on{
+  appearance:none;-webkit-appearance:none;width:18px;height:18px;margin:0;
+  border:1.5px solid #cfd6e1;border-radius:5px;background:#fff;cursor:pointer;position:relative;
+}
+.tb-row input.tb-on:checked{background:var(--brand);border-color:var(--brand)}
+.tb-row input.tb-on:checked::after{
+  content:'';position:absolute;left:5px;top:2px;width:5px;height:9px;
+  border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg);
+}
+.tb-caret{
+  border:none;background:none;color:var(--ink3);cursor:pointer;flex-shrink:0;
+  width:22px;height:22px;border-radius:5px;display:inline-flex;align-items:center;justify-content:center;
+}
+.tb-caret svg{width:12px;height:12px;transition:transform .15s}
+.tb-row.open .tb-caret svg{transform:rotate(180deg)}
+.tb-caret:hover{background:#eef3ff;color:var(--brand-d)}
 .tb-row select{width:64px;padding:2px 4px;font-size:11.5px;flex-shrink:0}
 .tb-row input[type=number]{width:52px;padding:2px 4px;font-size:11.5px}
 .tb-row input[type=color]{width:30px;height:23px;padding:1px;border:1px solid var(--line);border-radius:4px;background:#fff}
-.tb-row input[type=checkbox]{accent-color:var(--brand)}
 .tb-row label{display:inline-flex;align-items:center;gap:3px;color:var(--ink2);white-space:nowrap;flex-shrink:0}
 .tb-expand,.tb-edit{
   border:none;background:none;color:var(--ink3);cursor:pointer;flex-shrink:0;
@@ -149,168 +179,219 @@ button.icon-only svg{margin:0}
 }
 .tb-edit{color:var(--brand-d)}
 .tb-expand:hover{background:#eef3ff;color:var(--brand-d)}
-.tb-row.open .tb-expand{color:var(--brand-d);background:var(--brand-soft)}
 .tb-detail{
   display:none;align-items:center;gap:7px;flex-wrap:wrap;
-  margin-top:4px;padding-top:4px;border-top:1px dashed var(--line);
+  margin:0 12px 10px;padding-top:8px;border-top:1px dashed var(--line);
 }
 .tb-row.open .tb-detail{display:flex}
-.tb-detail label{font-size:10.5px}
+.tb-detail label{font-size:11px}
 .tb-del{border:none;background:none;color:var(--ink3);cursor:pointer;font-size:15px;line-height:1;padding:0 3px;flex-shrink:0}
 .tb-del:hover{color:var(--err)}
-.tb-hint{font-size:10.5px;color:var(--ink3);line-height:1.5}
+.tb-hint{font-size:11px;color:var(--ink3);line-height:1.5}
 
-/* 样式面板 */
-.sp-tabs{display:flex;gap:4px;padding:8px 12px 0;background:#fafbfd;flex-shrink:0}
+/* 样式面板（设计：分段胶囊 tab + 圆角输入 + 双按钮） */
+.sp-tabs{
+  display:flex;gap:2px;margin:13px 0 12px;padding:3px;flex-shrink:0;
+  background:#f1f3f7;border-radius:10px;
+}
 .sp-tabs button{
-  flex:1;border:1px solid var(--line);background:#fff;color:var(--ink2);
-  border-radius:7px 7px 0 0;font-size:12px;padding:5px 0;
+  flex:1;border:none;background:transparent;color:var(--ink2);
+  border-radius:8px;font-size:13px;padding:6px 0;font-weight:500;
 }
-.sp-tabs button.on{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d);font-weight:600}
+.sp-tabs button.on{
+  background:#fff;color:var(--ink);font-weight:600;
+  box-shadow:0 1px 4px rgba(20,30,60,.12);
+}
 .style-panel{
-  flex:1;min-height:0;overflow:auto;padding:10px 12px;
-  border-top:1px solid var(--line);background:#fafbfd;display:flex;flex-direction:column;gap:7px;
+  flex:1;min-height:0;overflow:auto;padding:0 0 4px;
+  display:flex;flex-direction:column;gap:9px;
 }
-.tab-pane{display:flex;flex-direction:column;gap:7px}
-.sp-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
-.sp-row label{color:var(--ink2);font-size:12px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+.tab-pane{display:flex;flex-direction:column;gap:10px}
+.sp-row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sp-row label{color:var(--ink2);font-size:12.5px;display:inline-flex;align-items:center;gap:4px;white-space:nowrap}
 .sp-row input[type=text]{width:122px}
-.sp-row input[type=number]{width:56px}
-.sp-row input[type=color]{width:34px;height:26px;padding:1px;border:1px solid var(--line);border-radius:5px;background:#fff}
-.sp-row select{width:70px}
+.sp-row input[type=number]{width:56px;text-align:center}
+.sp-row input[type=color]{width:36px;height:32px;padding:2px;border:1px solid #dfe4ec;border-radius:8px;background:#fff;cursor:pointer}
+.sp-row select{width:74px}
 .sp-row input[type=text],.sp-row input[type=number],.sp-row select{
-  font-family:inherit;font-size:12px;color:var(--ink);border:1px solid var(--line);
-  border-radius:6px;padding:4px 6px;background:#fff;
+  font-family:inherit;font-size:12.5px;color:var(--ink);border:1px solid #dfe4ec;
+  border-radius:9px;padding:6px 7px;background:#fff;height:32px;
 }
-.sp-ft{display:flex;gap:6px;margin-top:2px}
-.sp-ft .primary{margin-left:auto}
-.sp-hint{color:var(--ink3);font-size:11px;line-height:1.5}
+.sp-row input[type=text]:focus,.sp-row input[type=number]:focus,.sp-row select:focus{
+  outline:none;border-color:#9dbaf5;box-shadow:0 0 0 3px rgba(59,110,245,.12);
+}
+/* 原文/译文行：色块 + 字号 + 粗体开关，与设计图对齐 */
+.sp-row .sp-swatch{
+  width:38px;height:32px;border:1px solid #dfe4ec;border-radius:8px;padding:0;
+  overflow:hidden;flex-shrink:0;
+}
+.sp-row .sp-swatch input[type=color]{width:100%;height:100%;border:none;border-radius:0;padding:0}
+.sp-row .sp-dash{color:var(--ink3);font-size:12px;margin:0 -4px}
+.sp-row input.sp-num{width:48px}
+.sp-row .sp-bold{
+  position:relative;width:38px;height:32px;padding:0;border:1px solid #dfe4ec;border-radius:8px;
+  font-size:12.5px;font-weight:600;color:var(--ink2);background:#fff;text-align:center;
+  display:inline-flex;align-items:center;justify-content:center;cursor:pointer;user-select:none;flex-shrink:0;
+}
+.sp-row .sp-bold input{position:absolute;opacity:0;width:0;height:0}
+.sp-row .sp-bold:has(input:checked){background:var(--brand-soft);border-color:#9dbaf5;color:var(--brand-d)}
+.sp-row .sp-lbl{width:32px;color:var(--ink2);font-size:12.5px;flex-shrink:0}
+.sp-ft{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:8px}
+.sp-ft button{padding:8px 0;border-radius:9px;font-size:13px;color:var(--ink);border-color:#dfe4ec}
+.sp-ft .primary{grid-column:1 / -1}
+.sp-hint{color:var(--ink3);font-size:11px;line-height:1.5;min-height:0}
+.sp-hint:empty{display:none}
 
-/* 控制条 */
+/* 控制条（设计：滑块 + 时间 + 圆角方块按钮 + 开关） */
 .ctrl{
-  padding:10px 14px 12px;border-top:1px solid var(--line);
+  padding:10px 14px 14px;
   background:var(--card);flex-shrink:0;
 }
-.timeline{position:relative;height:22px;margin-bottom:6px;cursor:pointer;user-select:none}
+.timeline{position:relative;height:22px;margin-bottom:2px;cursor:pointer;user-select:none}
 .timeline .track{
-  position:absolute;top:9px;left:0;right:0;height:4px;background:#e3e8f0;border-radius:2px;
+  position:absolute;top:9px;left:0;right:0;height:4px;background:#e4e8ef;border-radius:2px;
 }
 .timeline .played{
-  position:absolute;top:9px;left:0;height:4px;background:linear-gradient(90deg,#5b85f8,#3b6ef5);
+  position:absolute;top:9px;left:0;height:4px;background:var(--brand);
   border-radius:2px;width:0;
 }
 /* 字幕分段刻度 */
 .timeline .marks{position:absolute;top:0;left:0;right:0;height:22px}
-.timeline .mk{position:absolute;width:2px;height:6px;background:#b9c6da;top:8px;border-radius:1px}
-.timeline .mk.cur{background:var(--brand);height:12px;top:5px;width:3px}
+.timeline .mk{position:absolute;width:2px;height:5px;background:#c3ccd9;top:8.5px;border-radius:1px}
+.timeline .mk.cur{background:var(--brand);height:10px;top:6px;width:2.5px}
 .timeline .head{
   position:absolute;top:4px;width:14px;height:14px;border-radius:50%;
-  background:#fff;border:3px solid var(--brand);margin-left:-7px;
-  box-shadow:0 1px 5px rgba(59,110,245,.4);pointer-events:none;
+  background:var(--brand);border:2.5px solid #fff;margin-left:-7px;
+  box-shadow:0 1px 5px rgba(59,110,245,.45);pointer-events:none;
 }
 .tinfo{display:flex;justify-content:space-between;font-family:var(--mono);
-  font-size:11px;color:var(--ink3);margin-bottom:8px}
-.btns{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+  font-size:11.5px;color:var(--ink3);margin-bottom:10px}
+.btns{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .btns .grow{flex:1}
+.btns button.icon-only{
+  width:34px;height:32px;padding:0;border:1px solid #dfe4ec;border-radius:9px;
+  display:inline-flex;align-items:center;justify-content:center;background:#fff;color:#3b4350;
+}
+.btns button.icon-only svg{width:14px;height:14px;margin:0}
 .speed{
-  font-family:var(--mono);font-size:11.5px;color:var(--ink2);
-  border:1px solid var(--line);border-radius:7px;padding:3px 8px;cursor:pointer;
-  background:#fff;
+  font-family:inherit;font-size:12.5px;color:var(--ink);
+  border:1px solid #dfe4ec;border-radius:9px;padding:5px 10px;cursor:pointer;
+  background:#fff;display:inline-flex;align-items:center;gap:5px;height:32px;
 }
 .speed:hover{border-color:#ccd5e2}
+.speed::after{content:'';width:5px;height:5px;border:solid var(--ink3);border-width:0 1.5px 1.5px 0;transform:rotate(45deg) translateY(-1px)}
 .toggle-l{
-  display:flex;align-items:center;gap:5px;font-size:12px;color:var(--ink2);cursor:pointer;
+  display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--ink);cursor:pointer;
+  position:relative;
 }
-.toggle-l input{width:14px;height:14px;accent-color:var(--brand);cursor:pointer}
+.toggle-l input{
+  appearance:none;-webkit-appearance:none;width:36px;height:20px;border-radius:10px;
+  background:#cdd4df;cursor:pointer;position:relative;transition:background .15s;margin:0;flex-shrink:0;
+}
+.toggle-l input::after{
+  content:'';position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;
+  background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.2);transition:transform .15s;
+}
+.toggle-l input:checked{background:var(--brand)}
+.toggle-l input:checked::after{transform:translateX(16px)}
 
-/* ---------------- 右侧字幕编辑 ---------------- */
-.right{flex:1;display:flex;flex-direction:column;min-width:0;background:var(--card)}
+/* ---------------- 中栏字幕列表（设计：大卡片 + 细边框 + 选中浅蓝底左蓝条） ---------------- */
 .r-head{
-  display:flex;flex-direction:column;align-items:stretch;gap:8px;
-  padding:10px 16px;border-bottom:1px solid var(--line);flex-shrink:0;
+  display:flex;flex-direction:column;align-items:stretch;gap:10px;
+  padding:14px 16px 12px;border-bottom:1px solid var(--line2);flex-shrink:0;
 }
-.rh-main{display:flex;align-items:center;gap:9px;min-width:0}
-.rh-acts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-.rh-acts .filter{margin-left:0}
+.rh-main{display:flex;align-items:center;gap:8px;min-width:0}
+.rh-main h3{font-size:14px;font-weight:700}
+.stat{font-size:12.5px;color:var(--ink3)}
+.stat::before{content:'·';margin-right:6px;color:var(--ink3)}
+.stat:empty::before,.stat.no-dot::before{content:'';margin:0}
+.edit-chip{display:none}
+.rh-acts{display:flex;align-items:center;gap:10px;flex-wrap:nowrap}
+.filter{display:inline-flex;background:#f1f3f7;border-radius:9px;padding:3px;gap:2px;flex-shrink:0}
+.filter button{
+  border:none;background:transparent;padding:4px 13px;border-radius:7px;
+  font-size:12.5px;color:var(--ink3);
+}
+.filter button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,30,60,.1)}
 .cue-search{
-  flex:1;min-width:120px;max-width:240px;border:1px solid var(--line);
-  border-radius:8px;padding:4px 10px;font-family:inherit;font-size:12.5px;
-  color:var(--ink);background:#fff;
+  flex:1;min-width:120px;max-width:none;border:1px solid #dfe4ec;
+  border-radius:9px;padding:6px 10px 6px 30px;font-family:inherit;font-size:12.5px;
+  color:var(--ink);background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b939f' stroke-width='2'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-4.3-4.3'/%3E%3C/svg%3E") no-repeat 10px center / 14px 14px;
+  height:32px;
 }
 .cue-search:focus{outline:none;border-color:#9dbaf5;box-shadow:0 0 0 3px rgba(59,110,245,.12)}
-.r-head h3{font-size:13.5px;font-weight:700}
-.stat{font-size:11.5px;color:var(--ink3)}
-.edit-chip{
-  font-size:10.5px;color:var(--brand-d);background:var(--brand-soft);
-  border:1px solid #cddcf7;border-radius:6px;padding:1px 7px;white-space:nowrap;
+#btnFix{
+  border:1px solid #dfe4ec;background:#fff;border-radius:9px;padding:6px 13px;
+  font-size:12.5px;color:var(--ink);flex-shrink:0;height:32px;
 }
-.dotd{width:5px;height:5px;border-radius:50%;display:inline-block;margin-right:4px;vertical-align:1px}
-.filter{display:inline-flex;background:#eef1f6;border-radius:8px;padding:2px;gap:2px;margin-left:auto}
-.filter button{
-  border:none;background:transparent;padding:3px 10px;border-radius:6px;
-  font-size:12px;color:var(--ink3);
-}
-.filter button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 3px rgba(20,30,60,.08)}
 
-.r-body{flex:1;overflow:auto;min-height:0;padding:8px 12px 20px}
+.r-body{flex:1;overflow:auto;min-height:0;padding:12px 14px 18px;background:#fbfcfe}
 
 .cue{
-  display:flex;gap:10px;padding:9px 10px;border-radius:var(--r-s);
-  border:1px solid transparent;transition:background .12s,border-color .12s;
+  display:flex;gap:12px;align-items:center;padding:11px 12px 11px 10px;
+  border-radius:11px;border:1px solid #e8ecf2;background:#fff;
+  margin-bottom:9px;transition:background .12s,border-color .12s,box-shadow .12s;
   cursor:pointer;position:relative;
 }
-.cue:hover{background:#f8fafd;border-color:var(--line2)}
-.cue.cur{background:var(--brand-soft);border-color:#c5d6fd}
-.cue.edited{background:#fffbf0;border-color:#f5e3bb}
-.cue.edited.cur{background:#fff7e6;border-color:#eccf94}
+.cue:hover{background:#f9fbff;border-color:#d6e0f5}
+.cue.cur{
+  background:#eef4ff;border-color:#9dbaf5;border-left:3px solid var(--brand);
+  padding-left:8px;box-shadow:0 1px 6px rgba(59,110,245,.1);
+}
+.cue.edited:not(.cur){border-color:#f0d9a8;background:#fffdf6}
+.cue.edited.cur{border-color:#9dbaf5;background:#eef4ff}
 .cue.bad{border-color:#f5c9ca}
 
 .c-no{
-  font-family:var(--mono);font-size:11px;color:var(--ink3);width:26px;
-  text-align:right;flex-shrink:0;padding-top:4px;
+  font-family:var(--mono);font-size:12px;color:var(--ink3);width:20px;
+  text-align:center;flex-shrink:0;
 }
 .c-time{
-  font-family:var(--mono);font-size:10.5px;color:var(--ink3);width:104px;
-  flex-shrink:0;padding-top:3px;line-height:1.5;
+  font-family:var(--mono);font-size:12px;color:#8b95a4;width:64px;
+  flex-shrink:0;line-height:1.55;font-variant-numeric:tabular-nums;
 }
 .c-time .dur{color:#b6bfcb}
 .c-main{flex:1;min-width:0}
 .c-text{
-  font-size:13.5px;line-height:1.62;color:var(--ink);
-  padding:2px 6px;border-radius:5px;border:1px solid transparent;
+  font-size:14px;line-height:1.55;color:var(--ink);font-weight:500;
+  padding:1px 4px;border-radius:5px;border:1px solid transparent;
   outline:none;white-space:pre-wrap;word-break:break-word;
-  min-height:24px;transition:border-color .12s,background .12s;
+  min-height:22px;transition:border-color .12s,background .12s;
 }
 .c-text:hover{border-color:var(--line)}
 .c-text:focus{border-color:var(--brand);background:#fff;box-shadow:0 0 0 3px var(--brand-soft)}
 .c-text[contenteditable="false"]{cursor:default}
 .c-trans{
-  font-size:12px;line-height:1.55;color:var(--ink3);
-  padding:2px 6px;margin-top:2px;white-space:pre-wrap;word-break:break-word;
-}
-.c-acts .act-edit{color:var(--brand-d)}
-.c-acts .act-del:hover{color:var(--err);border-color:#f5d4d5;background:var(--err-soft)}
-.c-flag{
-  font-size:10px;color:var(--warn);font-weight:700;
-  position:absolute;right:9px;top:8px;
+  font-size:13px;line-height:1.55;color:var(--ink2);
+  padding:1px 4px;margin-top:2px;white-space:pre-wrap;word-break:break-word;
 }
 .c-acts{
-  display:flex;gap:3px;align-items:flex-start;flex-shrink:0;opacity:0;transition:opacity .12s;
+  display:flex;gap:5px;align-items:center;flex-shrink:0;opacity:0;transition:opacity .12s;
 }
 .cue:hover .c-acts,.cue.cur .c-acts{opacity:1}
-.c-acts button{padding:3px 6px;font-size:11px;border-radius:6px}
+.c-acts button{
+  width:28px;height:28px;padding:0;display:inline-flex;align-items:center;justify-content:center;
+  border:1px solid #dfe4ec;border-radius:8px;background:#fff;color:#5f6a79;font-size:12px;
+}
+.c-acts button:hover{background:#f3f6fc;color:var(--brand-d);border-color:#c9d7f3}
+.c-acts button.act-edit{color:var(--ink2)}
+.c-acts button.act-del:hover{color:var(--err);border-color:#f5d4d5;background:var(--err-soft)}
+.c-acts button.act-more{display:none}
+.cue:hover .c-acts button.act-more{display:inline-flex}
+.c-acts button svg{width:14px;height:14px;display:block}
+.c-flag{
+  font-size:9.5px;color:var(--warn);font-weight:700;
+  position:absolute;right:12px;top:-7px;background:#fff7e6;border:1px solid #f0d9a8;
+  border-radius:5px;padding:0 5px;line-height:1.5;
+}
 
 .empty{padding:48px 20px;text-align:center;color:var(--ink3)}
 .empty svg{width:34px;height:34px;color:#ccd5e2;margin-bottom:10px}
 .empty p{font-size:12.5px;margin-bottom:4px}
 .empty .sub{font-size:11.5px;color:#a8b1bd}
 
-/* 底部状态条 */
-.r-foot{
-  padding:8px 16px;border-top:1px solid var(--line);background:#fbfcfe;
-  display:flex;align-items:center;gap:10px;flex-shrink:0;font-size:11.5px;color:var(--ink3);
-  flex-wrap:wrap;
-}
+/* 底部状态条（设计图中无此条，保留 DOM 供逻辑使用但隐藏） */
+.r-foot{display:none}
 .kbd{
   font-family:var(--mono);font-size:10.5px;background:#fff;border:1px solid var(--line);
   border-bottom-width:2px;border-radius:4px;padding:0 5px;color:var(--ink2);
@@ -347,83 +428,83 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
 
 /* ================= 时间轴编辑器 ================= */
 .tl{
-  flex-shrink:0;height:196px;background:#fff;border-top:1px solid var(--line);
+  flex-shrink:0;height:172px;background:#fff;border-top:1px solid var(--line);
   display:flex;flex-direction:column;user-select:none;
 }
 .tl-bar{
-  display:flex;align-items:center;gap:8px;padding:6px 12px;
+  display:flex;align-items:center;gap:8px;padding:7px 14px;
   border-bottom:1px solid var(--line2);flex-shrink:0;
 }
 .tl-time{
-  font-family:var(--mono);font-size:13px;font-weight:700;color:var(--brand-d);
-  min-width:78px;font-variant-numeric:tabular-nums;
+  font-family:var(--mono);font-size:15px;font-weight:700;color:var(--ink);
+  min-width:82px;font-variant-numeric:tabular-nums;
 }
 .tl-btn{
-  border:1px solid var(--line);background:#fff;border-radius:7px;
-  padding:3px 9px;font-size:11.5px;color:var(--ink2);cursor:pointer;display:flex;
+  border:1px solid #dfe4ec;background:#fff;border-radius:8px;
+  padding:4px 9px;font-size:12px;color:var(--ink2);cursor:pointer;display:flex;
   align-items:center;gap:4px;
 }
-.tl-btn:hover{background:#f7f9fc;border-color:#d3dae4;color:var(--ink)}
+.tl-btn:hover{background:#f7f9fc;border-color:#cfd7e3;color:var(--ink)}
 .tl-btn:disabled{opacity:.4;cursor:not-allowed}
 .tl-btn svg{width:12px;height:12px}
 .tl-zoom{display:flex;align-items:center;gap:6px;margin-left:auto}
-.tl-zoom input[type=range]{width:130px;accent-color:var(--brand);cursor:pointer}
-.tl-hint{font-size:11px;color:var(--ink3);white-space:nowrap}
-.tl-search{width:150px;font-size:11.5px;padding:3px 8px}
+.tl-zoom input[type=range]{width:120px;accent-color:var(--brand);cursor:pointer}
+.tl-hint{font-size:11.5px;color:var(--ink3);white-space:nowrap}
+.tl-search{display:none}
 
 .tl-scroll{
   flex:1;overflow-x:auto;overflow-y:hidden;position:relative;min-height:0;
 }
-.tl-scroll::-webkit-scrollbar{height:9px}
+.tl-scroll::-webkit-scrollbar{height:8px}
 .tl-inner{position:relative;height:100%;min-width:100%}
 
 /* 时间刻度 */
 .tl-ruler{
-  position:sticky;top:0;height:20px;background:#fafbfd;
+  position:sticky;top:0;height:22px;background:#fff;
   border-bottom:1px solid var(--line2);z-index:3;pointer-events:none;
 }
-.tl-tick{position:absolute;top:0;height:100%;border-left:1px solid #e6ebf2}
+.tl-tick{position:absolute;top:0;height:100%;border-left:1px solid #edf0f5}
 .tl-tick span{
-  position:absolute;left:3px;top:2px;font-family:var(--mono);font-size:9.5px;color:#9aa4b2;
+  position:absolute;left:3px;top:4px;font-family:var(--mono);font-size:10px;color:#9aa4b2;
 }
 .tl-tick.major span{color:#6b7684;font-weight:600}
 
-/* 字幕条轨道 */
+/* 字幕条轨道（设计：浅蓝圆角胶囊，选中实心蓝） */
 .tl-cues{
-  position:relative;height:44px;background:#fbfcfe;border-bottom:1px solid var(--line2);
+  position:relative;height:40px;background:#fff;border-bottom:1px solid var(--line2);
 }
 .tl-cue{
-  position:absolute;top:4px;height:36px;border-radius:6px;
-  background:linear-gradient(180deg,#e3ecff,#d3e0fd);
-  border:1px solid #b9cdfa;color:#1f3d7a;
-  font-size:11.5px;line-height:1.25;padding:3px 8px;overflow:hidden;
+  position:absolute;top:6px;height:28px;border-radius:7px;
+  background:#e7f0ff;
+  border:1px solid #c9dcfb;color:#2b57cc;
+  font-size:12px;line-height:1.2;padding:2px 6px;overflow:hidden;
   cursor:grab;white-space:nowrap;text-overflow:ellipsis;
-  box-shadow:0 1px 3px rgba(40,80,180,.1);
   transition:background .1s,box-shadow .1s;
 }
-.tl-cue:hover{background:linear-gradient(180deg,#d8e5ff,#c7d8fb);box-shadow:0 2px 7px rgba(40,80,180,.18)}
+.tl-cue:hover{background:#dbe8ff}
 .tl-cue.sel{
-  background:linear-gradient(180deg,#4a78f7,#3b6ef5);border-color:#2c58d6;color:#fff;
-  box-shadow:0 2px 10px rgba(59,110,245,.4);z-index:2;
+  background:var(--brand);border-color:var(--brand-d);color:#fff;
+  box-shadow:0 1px 6px rgba(59,110,245,.35);z-index:2;
 }
 .tl-cue.dragging{cursor:grabbing;opacity:.92;z-index:5}
-.tl-cue.edited{background:linear-gradient(180deg,#fff3d9,#ffe9bd);border-color:#e9c778;color:#7a5410}
-.tl-cue.edited.sel{background:linear-gradient(180deg,#e5a92a,#d99a1c);border-color:#c08a12;color:#fff}
+.tl-cue.edited{background:#fff3d9;border-color:#e9c778;color:#7a5410}
+.tl-cue.edited.sel{background:#e5a92a;border-color:#c08a12;color:#fff}
 /* 左右拖拽手柄 */
 .tl-cue .h{
-  position:absolute;top:0;bottom:0;width:7px;cursor:ew-resize;
+  position:absolute;top:0;bottom:0;width:6px;cursor:ew-resize;
 }
-.tl-cue .h.l{left:0;border-radius:6px 0 0 6px}
-.tl-cue .h.r{right:0;border-radius:0 6px 6px 0}
-.tl-cue .h:hover{background:rgba(255,255,255,.55)}
+.tl-cue .h.l{left:0;border-radius:7px 0 0 7px}
+.tl-cue .h.r{right:0;border-radius:0 7px 7px 0}
+.tl-cue .h:hover{background:rgba(255,255,255,.45)}
 .tl-cue .lbl{display:block;overflow:hidden;text-overflow:ellipsis;pointer-events:none;
-  padding:0 7px;height:100%}
+  padding:3px 6px;height:100%}
+.tl-cue .lbl b{font-weight:700;margin-right:4px}
 
 /* 波形 */
 .tl-wave{
-  position:relative;height:74px;background:#fff;
+  position:relative;height:66px;background:#fff;
 }
-.tl-wave canvas{display:block;height:74px}
+.tl-wave canvas{display:block;height:66px}
 .tl-wave .silent{
   position:absolute;top:0;bottom:0;background:rgba(224,139,10,.07);
   pointer-events:none;
@@ -454,11 +535,12 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
   <!-- 顶栏 -->
   <div class="top">
     <div class="logo">校</div>
-    <div class="brand">字幕校对<small>对照音轨逐句修正</small></div>
+    <div class="brand">字幕校对<small id="brandSub">v2.1</small></div>
     <div class="top-mid">
       <div class="file-chip" id="chipVideo" title="当前视频">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" style="width:13px;height:13px"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M10 9l5 3-5 3V9z"/></svg>
         <span class="nm" id="videoName">未载入</span>
+        <span class="chip-x">×</span>
       </div>
     </div>
     <div class="top-right">
@@ -531,7 +613,7 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
       <div class="r-head">
         <div class="rh-main">
           <h3>字幕</h3>
-          <span class="stat" id="stat">未载入</span>
+          <span class="stat no-dot" id="stat">未载入</span>
           <span class="edit-chip" id="editTrackName" title="当前正在逐句编辑的字幕轨">主字幕</span>
         </div>
         <div class="rh-acts">
@@ -539,9 +621,9 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
             <button data-f="all" class="on">全部</button>
             <button data-f="edited">已改</button>
           </div>
-          <input class="cue-search" id="cueSearch" placeholder="搜索字幕…" title="Ctrl+F 聚焦；Esc 清空">
-          <button class="ghost" id="btnFix" title="按「错误词=正确词」批量替换当前编辑轨，可 Ctrl+Z 整体撤销">批量纠错</button>
-          <button class="ghost" id="btnToggleStyle" title="设置字幕样式、位置并合成视频">样式与合成</button>
+          <input class="cue-search" id="cueSearch" placeholder="搜索字幕..." title="Ctrl+F 聚焦；Esc 清空">
+          <button id="btnFix" title="按「错误词=正确词」批量替换当前编辑轨，可 Ctrl+Z 整体撤销">批量纠错</button>
+          <button id="btnToggleStyle" style="display:none" title="设置字幕样式、位置并合成视频">样式与合成</button>
         </div>
       </div>
       <div class="r-body" id="cueBox">
@@ -551,92 +633,6 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
           <div class="sub">点右上角「载入字幕」选择 srt 文件<br>或从主界面校对已完成的任务</div>
         </div>
       </div>
-    <!-- 右：字幕轨 + 样式/合成 -->
-    <div class="side">
-      <!-- 字幕轨：多个语种同时叠加。每条轨可单独开关/定位/配色 -->
-      <div class="track-bar" id="trackBar">
-        <div class="tb-head">
-          <span>字幕轨</span>
-          <span class="tb-count" id="tbCount">0 条</span>
-          <span class="grow"></span>
-          <button class="ghost" id="btnAddTrack" title="载入其它语种的字幕文件，叠加显示（可多选）">+ 添加字幕轨</button>
-        </div>
-        <div id="trackList"></div>
-        <div class="tb-hint">多条轨同时叠加显示，点轨道上的「编辑」即可逐句修改任意一条；合成时按各轨样式一次烧录。</div>
-      </div>
-      <!-- 样式 / 合成 分栏 -->
-      <div class="sp-tabs" id="spTabs">
-        <button data-tab="style" class="on">样式</button>
-        <button data-tab="export">合成</button>
-      </div>
-      <div class="style-panel" id="stylePanel">
-        <div class="tab-pane" data-pane="style">
-        <div class="sp-row">
-          <label>字体</label>
-          <input type="text" id="stFont" value="Microsoft YaHei" placeholder="字体名">
-          <label>位置</label>
-          <select id="stPos">
-            <option value="bottom">底部</option>
-            <option value="center">居中</option>
-            <option value="top">顶部</option>
-          </select>
-          <label title="在所选位置的基础上上下微调">微调</label>
-          <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="0"
-                 title="上下微调：正数上移、负数下移（范围足够跨越整个画面）">
-        </div>
-        <div class="sp-row">
-          <label>字号</label>
-          <input type="number" id="stSize" min="0" max="200" value="30" title="默认 30 号；填 0 = 按分辨率自动">
-          <label>边距</label>
-          <input type="number" id="stMargin" min="0" max="400" value="0" title="0=自动">
-          <label>描边</label>
-          <input type="number" id="stOutline" min="0" max="10" value="2">
-          <label title="白字压白背景时，把描边改成深色就能看清">描边色</label>
-          <input type="color" id="stOutlineColor" value="#000000" title="描边颜色">
-        </div>
-        </div><!-- /tab-pane style -->
-        <div class="tab-pane" data-pane="export" style="display:none">
-        <div class="sp-row">
-          <label title="烧录前等比缩小画面；字幕视觉大小不变">合成分辨率</label>
-          <select id="stRenderHeight" title="4320×7680 等超高分辨率超出 NVENC 能力，缩到 1920 才能走 GPU">
-            <option value="0">原尺寸（最慢）</option>
-            <option value="1280">高 ≤1280</option>
-            <option value="1920" selected>高 ≤1920（推荐）</option>
-            <option value="2560">高 ≤2560</option>
-          </select>
-          <span style="font-size:11px;color:var(--ink3)">先缩放再烧字幕，字看着一样大，编码快很多</span>
-        </div>
-        <div class="sp-row">
-          <label title="H.264 兼容性最好；HEVC 可原尺寸硬编 8K">编码格式</label>
-          <select id="stCodec" title="HEVC 原尺寸保留像素；部分播放器不支持">
-            <option value="h264" selected>H.264（通用）</option>
-            <option value="hevc">HEVC / H.265（可原尺寸）</option>
-          </select>
-          <span style="font-size:11px;color:var(--ink3)">选 HEVC 时建议合成分辨率设「原尺寸」</span>
-        </div>
-        <div class="sp-row">
-          <label><input type="checkbox" id="stSrcOn" checked> 原文</label>
-          <input type="color" id="stSrcColor" value="#FFFFFF" title="原文颜色">
-          <input type="number" id="stSrcSize" min="0" max="200" value="0" title="原文字号，0=跟随主字号">
-          <label title="加粗"><input type="checkbox" id="stSrcBold"> 粗</label>
-        </div>
-        <div class="sp-row">
-          <label><input type="checkbox" id="stTransOn" checked> 译文</label>
-          <input type="color" id="stTransColor" value="#FFFFD7" title="译文颜色">
-          <input type="number" id="stTransSize" min="0" max="200" value="0" title="译文字号，0=主字号的 82%">
-          <label title="加粗"><input type="checkbox" id="stTransBold"> 粗</label>
-        </div>
-        <div class="sp-ft">
-          <button id="stReset">恢复默认</button>
-          <button id="stSave">保存样式</button>
-          <button id="stOpenOut" style="display:none">打开输出目录</button>
-          <button class="primary" id="stRender">按此样式合成视频</button>
-        </div>
-        </div><!-- /tab-pane export -->
-        <div class="sp-hint" id="stHint">改动即时显示在播放器里；合成会按同样样式生成 MP4（输出到视频同目录）。</div>
-      </div>
-    </div><!-- /.side -->
-
       <div class="r-foot">
         <span>点击某句跳到对应位置</span>
         <span><span class="kbd">空格</span> 播放</span>
@@ -647,6 +643,96 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
         <span id="footHint"></span>
       </div>
     </div><!-- /.center -->
+
+    <!-- 右：字幕轨 + 样式/合成 -->
+    <div class="side">
+      <!-- 字幕轨：多个语种同时叠加。每条轨可单独开关/定位/配色 -->
+      <div class="track-bar" id="trackBar">
+        <div class="tb-head">
+          <span>字幕轨</span>
+          <span class="tb-count" id="tbCount">0 条</span>
+          <span class="grow"></span>
+          <button class="ghost" id="btnAddTrack" title="载入其它语种的字幕文件，叠加显示（可多选）">+ 添加</button>
+        </div>
+        <div id="trackList"></div>
+      </div>
+      <!-- 样式 / 合成 分栏 -->
+      <div class="sp-tabs" id="spTabs">
+        <button data-tab="style" class="on">样式</button>
+        <button data-tab="export">合成</button>
+      </div>
+      <div class="style-panel" id="stylePanel">
+        <div class="tab-pane" data-pane="style">
+          <!-- 隐藏兼容字段：边距 / 图层开关（设计图未展示，保留原有样式字段） -->
+          <input type="number" id="stMargin" value="0" hidden>
+          <input type="checkbox" id="stSrcOn" checked hidden>
+          <input type="checkbox" id="stTransOn" checked hidden>
+          <div class="sp-row">
+            <label>字体</label>
+            <input type="text" id="stFont" value="Microsoft YaHei" placeholder="字体名" style="flex:1;min-width:0;width:auto">
+            <label>字号</label>
+            <input type="number" id="stSize" min="0" max="200" value="30" style="width:50px" title="默认 30 号；填 0 = 按分辨率自动">
+          </div>
+          <div class="sp-row">
+            <label>位置</label>
+            <select id="stPos">
+              <option value="bottom">底部</option>
+              <option value="center">居中</option>
+              <option value="top">顶部</option>
+            </select>
+          </div>
+          <div class="sp-row">
+            <label title="在所选位置的基础上上下微调">微调</label>
+            <input type="number" id="stOffset" min="-3000" max="3000" step="2" value="0" class="sp-num"
+                   title="上下微调：正数上移、负数下移（范围足够跨越整个画面）">
+            <label>描边</label>
+            <input type="number" id="stOutline" min="0" max="10" value="2" class="sp-num">
+            <label title="白字压白背景时，把描边改成深色就能看清">描边色</label>
+            <input type="color" id="stOutlineColor" value="#000000" title="描边颜色" style="width:34px">
+          </div>
+          <div class="sp-row">
+            <span class="sp-lbl">原文</span>
+            <span class="sp-swatch"><input type="color" id="stSrcColor" value="#FFFFFF" title="原文颜色"></span>
+            <input type="number" id="stSrcSize" min="0" max="200" value="0" class="sp-num" title="原文字号，0=跟随主字号">
+            <label class="sp-bold" title="原文加粗"><input type="checkbox" id="stSrcBold"><span>粗</span></label>
+          </div>
+          <div class="sp-row">
+            <span class="sp-lbl">译文</span>
+            <span class="sp-swatch"><input type="color" id="stTransColor" value="#FFFFD7" title="译文颜色"></span>
+            <input type="number" id="stTransSize" min="0" max="200" value="0" class="sp-num" title="译文字号，0=主字号的 82%">
+            <label class="sp-bold" title="译文加粗"><input type="checkbox" id="stTransBold"><span>粗</span></label>
+          </div>
+          <div class="sp-ft">
+            <button id="stReset">恢复默认</button>
+            <button id="stSave">保存样式</button>
+          </div>
+        </div><!-- /tab-pane style -->
+        <div class="tab-pane" data-pane="export" style="display:none">
+          <div class="sp-row">
+            <label title="烧录前等比缩小画面；字幕视觉大小不变">合成分辨率</label>
+            <select id="stRenderHeight" style="flex:1;width:auto" title="4320×7680 等超高分辨率超出 NVENC 能力，缩到 1920 才能走 GPU">
+              <option value="0">原尺寸（最慢）</option>
+              <option value="1280">高 ≤1280</option>
+              <option value="1920" selected>高 ≤1920（推荐）</option>
+              <option value="2560">高 ≤2560</option>
+            </select>
+          </div>
+          <div class="sp-row">
+            <label title="H.264 兼容性最好；HEVC 可原尺寸硬编 8K">编码格式</label>
+            <select id="stCodec" style="flex:1;width:auto" title="HEVC 原尺寸保留像素；部分播放器不支持">
+              <option value="h264" selected>H.264（通用）</option>
+              <option value="hevc">HEVC / H.265（可原尺寸）</option>
+            </select>
+          </div>
+          <div class="sp-hint">分辨率选「原尺寸」时建议编码选 HEVC；H.264 会先缩到 ≤1920 再烧录，字看起来一样大。</div>
+          <div class="sp-ft">
+            <button class="primary" id="stRender">按此样式合成视频</button>
+            <button id="stOpenOut" style="display:none">打开输出目录</button>
+          </div>
+        </div><!-- /tab-pane export -->
+        <div class="sp-hint" id="stHint"></div>
+      </div>
+    </div><!-- /.side -->
   </div><!-- /.main -->
 
   <!-- 时间轴编辑器 -->
@@ -659,8 +745,12 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
       <button class="tl-btn" id="tlRedo" title="重做 (Ctrl+Y)">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6"/><path d="M20.5 15a9 9 0 1 1-2.1-9.4L23 10"/></svg>重做
       </button>
-      <button class="tl-btn" id="tlSplit" title="在播放头处拆分当前句">拆分</button>
-      <button class="tl-btn" id="tlMerge" title="与下一句合并">合并</button>
+      <button class="tl-btn" id="tlSplit" title="在播放头处拆分当前句">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><path d="M8 8l12 10M8 16L20 6"/></svg>拆分
+      </button>
+      <button class="tl-btn" id="tlMerge" title="与下一句合并">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 5v14M20 5v14M8 12h8m0 0l-3-3m3 3l-3 3"/></svg>合并
+      </button>
       <span class="tl-spacer" style="flex:1"></span>
       <input class="cue-search tl-search" id="tlSearch" placeholder="搜索字幕…" title="与字幕列表搜索同步">
       <span class="tl-zoom">
@@ -878,7 +968,9 @@ function fmtShort(s){
 // ---------- 载入 ----------
 async function loadMedia(path, url){
   S.videoPath = path; S.videoUrl = url;
-  $('#videoName').textContent = path.split(/[\\/]/).pop();
+  const fn = path.split(/[\\/]/).pop();
+  $('#videoName').textContent = fn;
+  const bs = $('#brandSub'); if (bs) bs.textContent = 'v2.1 · ' + fn;
 
   if (!url){
     // 没有可播放地址（例如文件不存在或未注册），提示但仍允许编辑字幕
@@ -972,18 +1064,18 @@ function renderCues(){
     const trans = other ? cueTextNear(other.cues, c.start) : '';
     return `<div class="${cls.join(' ')}" data-i="${i}">
       <div class="c-no">${i+1}</div>
-      <div class="c-time">${fmtT(c.start)}<br><span class="dur">${fmtT(c.end)} · ${c.end-c.start < 0.1 ? '0.0' : (c.end-c.start).toFixed(1)}s</span></div>
+      <div class="c-time">${fmtT(c.start)}<br>${fmtT(c.end)}</div>
       <div class="c-main">
         <div class="c-text" contenteditable="false" spellcheck="false"
              data-i="${i}">${escapeHtml(c.text)}</div>
         ${trans ? `<div class="c-trans">${escapeHtml(trans)}</div>` : ''}
       </div>
       <div class="c-acts">
-        <button data-act="edit" data-i="${i}" class="act-edit" title="编辑这一句（点文字也可进入编辑）">✎</button>
-        <button data-act="del" data-i="${i}" class="act-del" title="删除这一句">🗑</button>
-        <button data-act="play" data-i="${i}" title="播放本句">▶</button>
-        <button data-act="setstart" data-i="${i}" title="把开始时间设为当前播放位置">⟦</button>
-        <button data-act="setend" data-i="${i}" title="把结束时间设为当前播放位置">⟧</button>
+        <button data-act="edit" data-i="${i}" class="act-edit" title="编辑这一句（点文字也可进入编辑）"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="M13.5 6.5l4 4"/></svg></button>
+        <button data-act="play" data-i="${i}" title="播放本句"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M7 5l12 7-12 7V5z"/></svg></button>
+        <button data-act="del" data-i="${i}" class="act-del act-more" title="删除这一句"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M9 7V5h6v2M6 7l1 13h10l1-13"/></svg></button>
+        <button data-act="setstart" data-i="${i}" class="act-more" title="把开始时间设为当前播放位置">⇤</button>
+        <button data-act="setend" data-i="${i}" class="act-more" title="把结束时间设为当前播放位置">⇥</button>
       </div>
       ${edited ? '<div class="c-flag">已改</div>' : ''}
     </div>`;
@@ -1075,7 +1167,9 @@ function bindCueEvents(){
 
 function updateStat(){
   const edited = S.cues.filter(c => c.text !== c.orig).length;
-  if (!S.cues.length){ $('#stat').textContent = '未载入'; return; }
+  const el = $('#stat');
+  if (!S.cues.length){ el.textContent = '未载入'; el.classList.add('no-dot'); return; }
+  el.classList.remove('no-dot');
   let s = `共 ${S.cues.length} 句`;
   if (edited) s += ` · <span style="color:var(--warn);font-weight:600">${edited} 处已改</span>`;
   const q = (S.search || '').trim().toLowerCase();
@@ -1256,40 +1350,46 @@ function buildExtraOverlay(){
 function renderTrackBar(){
   const box = $('#trackList'); if (!box) return;
   $('#tbCount').textContent = S.tracks.length + ' 条';
+  const eye = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg>';
   box.innerHTML = S.tracks.map(t => `
-    <div class="tb-row ${t.primary ? 'primary' : ''} ${t._open ? 'open' : ''}" data-id="${t.id}">
-      <div class="tb-main">
-        <label title="是否在画面上显示这一轨"><input type="checkbox" class="tb-on" ${t.enabled?'checked':''}> 显示</label>
+    <div class="tb-row ${t.primary ? 'primary' : ''} ${t.id === S.editTrackId ? 'editing' : ''} ${t._open ? 'open' : ''}" data-id="${t.id}">
+      <div class="tb-main" title="点击设为正在逐句编辑的字幕轨">
+        <span class="tb-eye" title="${t.enabled ? '在画面显示' : '已隐藏'}">${eye}</span>
         <span class="tb-label" title="${escapeHtml(t.path)}">${escapeHtml(t.label)}</span>
         ${t.primary ? '<span class="tb-tag">主轨</span>' : ''}
-        ${t.id === S.editTrackId ? '<span class="tb-tag" style="color:var(--brand-d)">编辑中</span>'
-          : `<button class="tb-edit" title="切换到这条轨逐句编辑">编辑</button>`}
-        <select class="tb-pos" title="这一轨的位置">
+        ${!t.primary && t.id === S.editTrackId ? '<span class="tb-tag tb-editing">编辑中</span>' : ''}
+        <label class="tb-on-l" title="是否在画面上显示这一轨"><input type="checkbox" class="tb-on" ${t.enabled?'checked':''}></label>
+        <button class="tb-caret" title="展开/收起这一轨的位置与样式"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button>
+      </div>
+      <div class="tb-detail">
+        <label>位置 <select class="tb-pos" title="这一轨的位置">
           <option value="bottom" ${t.position==='bottom'?'selected':''}>底部</option>
           <option value="center" ${t.position==='center'?'selected':''}>居中</option>
           <option value="top" ${t.position==='top'?'selected':''}>顶部</option>
-        </select>
-        ${t.primary ? '' : `<button class="tb-expand" title="展开/收起这一轨的样式">${t._open?'收起':'样式'}</button>
+        </select></label>
+        ${t.primary ? '' : `<label title="文字颜色">色 <input type="color" class="tb-color" value="${escapeHtml(t.color)}"></label>
+        <label title="字号，0=跟随主字号">号 <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}"></label>
+        <label title="上下微调：正数上移、负数下移（像素）">移 <input type="number" class="tb-offset" min="-3000" max="3000" step="2" value="${t.offset||0}"></label>
+        <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>
+        <span style="flex:1"></span>
+        <button class="tb-edit" title="切换到这条轨逐句编辑">编辑此轨</button>
         <button class="tb-del" title="移除这一轨">×</button>`}
-      </div>
-      <div class="tb-detail">
-        ${t.primary
-          ? '<span class="tb-hint">主轨的字号/颜色在下方「样式与合成」中统一设置</span>'
-          : `<label title="文字颜色">色 <input type="color" class="tb-color" value="${escapeHtml(t.color)}"></label>
-             <label title="字号，0=跟随主字号">号 <input type="number" class="tb-size" min="0" max="200" value="${t.font_size||0}"></label>
-             <label title="上下微调：正数上移、负数下移（像素）">移 <input type="number" class="tb-offset" min="-3000" max="3000" step="2" value="${t.offset||0}"></label>
-             <label title="加粗"><input type="checkbox" class="tb-bold" ${t.bold?'checked':''}> 粗</label>`}
       </div>
     </div>`).join('');
   if (!S.tracks.length)
-    box.innerHTML = '<div class="tb-hint">还没有字幕轨，点「+ 添加字幕轨」可一次载入多个语种。</div>';
+    box.innerHTML = '<div class="tb-hint">还没有字幕轨，点「+ 添加」可一次载入多个语种。</div>';
 }
 function onTrackInput(e){
   const row = e.target.closest && e.target.closest('.tb-row');
   if (!row) return;
   const t = S.tracks.find(x => x.id === row.dataset.id); if (!t) return;
   const el = e.target;
-  if (el.classList.contains('tb-on')) t.enabled = el.checked;
+  if (el.classList.contains('tb-on')){
+    t.enabled = el.checked;
+    applyOverlayStyle(); syncOverlay();
+    renderTrackBar();          // 眼睛图标/卡片状态跟着刷新
+    return;
+  }
   else if (el.classList.contains('tb-pos')){
     if (t.primary){
       S.style.position = el.value;
@@ -1305,6 +1405,14 @@ function onTrackInput(e){
   applyOverlayStyle(); syncOverlay();
 }
 function onTrackClick(e){
+  const caret = e.target.closest && e.target.closest('.tb-caret');
+  if (caret){
+    const row = caret.closest('.tb-row'); if (!row) return;
+    const t = S.tracks.find(x => x.id === row.dataset.id); if (!t) return;
+    t._open = !t._open;
+    row.classList.toggle('open', t._open);
+    return;
+  }
   const btn = e.target.closest && e.target.closest('.tb-del');
   if (btn){ const row = btn.closest('.tb-row'); if (row) removeTrack(row.dataset.id); return; }
   const ed = e.target.closest && e.target.closest('.tb-edit');
@@ -1315,7 +1423,12 @@ function onTrackClick(e){
     const t = S.tracks.find(x => x.id === row.dataset.id); if (!t) return;
     t._open = !t._open;
     row.classList.toggle('open', t._open);
-    exp.textContent = t._open ? '收起' : '样式';
+    return;
+  }
+  // 点卡片主体（不含勾选/展开按钮）→ 切换为正在编辑的字幕轨
+  if (e.target.closest('.tb-main') && !e.target.closest('.tb-on-l')){
+    const row = e.target.closest('.tb-row');
+    if (row && row.dataset.id !== S.editTrackId) setEditTrack(row.dataset.id);
   }
 }
 
@@ -2105,7 +2218,7 @@ function tlRenderCues(){
     if (edited) cls.push('edited');
     return `<div class="${cls.join(' ')}" data-i="${i}" style="left:${x}px;width:${w}px" title="${escapeHtml(c.text)}">
       <div class="h l"></div>
-      <span class="lbl">${escapeHtml(c.text.replace(/\n/g,' '))}</span>
+      <span class="lbl"><b>${i+1}</b>${escapeHtml(c.text.replace(/\n/g,' '))}</span>
       <div class="h r"></div>
     </div>`;
   }).join('');
@@ -2116,7 +2229,7 @@ function tlRenderWave(){
   const cv = $('#tlCanvas');
   const dur = tlDuration();
   const w = Math.max($('#tlScroll').clientWidth, Math.ceil(dur * TL.pxps));
-  const h = 74;
+  const h = 66;
   const dpr = window.devicePixelRatio || 1;
   cv.width = w * dpr; cv.height = h * dpr;
   cv.style.width = w + 'px'; cv.style.height = h + 'px';
