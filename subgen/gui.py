@@ -222,16 +222,37 @@ class GuiApi:
         except Exception:
             return ""
 
-    def list_media(self, folder: str) -> List[str]:
-        """列出目录下的媒体文件（不递归，避免用户误选大目录卡住）。"""
+    def list_media(self, folder: str, recursive: bool = True) -> List[str]:
+        """列出目录下的媒体文件，默认递归子目录。
+
+        递归要有边界，否则用户选了 C:\\ 或一个项目根目录会扫出几万个文件、
+        把界面卡死。所以：跳过常见的缓存/依赖目录、限制深度与文件数。
+        """
         if not folder or not os.path.isdir(folder):
             return []
-        out = []
+
+        # 这些目录里几乎不会有用户想加的媒体，却最容易文件爆炸
+        skip = {
+            ".git", ".svn", ".hg", "__pycache__", ".venv", "venv",
+            "node_modules", ".idea", ".vscode", ".cache", "AppData",
+            "$Recycle.Bin", "System Volume Information", "dist", "build",
+        }
+        max_depth, max_files = 8, 2000
+        root = os.path.abspath(folder)
+        out: List[str] = []
         try:
-            for name in sorted(os.listdir(folder)):
-                p = os.path.join(folder, name)
-                if os.path.isfile(p) and p.lower().endswith(MEDIA_EXTS):
-                    out.append(p)
+            for cur, dirs, files in os.walk(root):
+                depth = cur[len(root):].count(os.sep)
+                if not recursive or depth >= max_depth:
+                    dirs[:] = []      # 不递归：只看根目录；超深：截断
+                dirs[:] = sorted(d for d in dirs if d not in skip and not d.startswith("."))
+                for name in sorted(files):
+                    if name.startswith("."):
+                        continue
+                    if name.lower().endswith(MEDIA_EXTS):
+                        out.append(os.path.join(cur, name))
+                        if len(out) >= max_files:
+                            return out
         except OSError:
             pass
         return out

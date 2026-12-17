@@ -411,7 +411,7 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
         <span class="cnt" id="qCnt">还没有文件</span>
         <div class="sp"></div>
         <button id="btnAdd">+ 添加文件</button>
-        <button id="btnAddDir">添加文件夹</button>
+        <button id="btnAddDir" title="扫描该文件夹及其子目录中的媒体文件">添加文件夹</button>
         <button class="ghost icon-only" id="btnClear" title="清空队列"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6"/></svg></button>
       </div>
       <div class="card-bd" style="display:flex;flex-direction:column;gap:10px">
@@ -1265,8 +1265,11 @@ async function pickDir() {
     const r = await window.pywebview.api.pick_folder();
     if (r) {
       const files = await window.pywebview.api.list_media(r);
-      if (files && files.length) addPaths(files);
-      else toast('该目录下没有找到媒体文件', 'err');
+      if (files && files.length){
+        addPaths(files);
+        toast(`已扫描目录及子目录，找到 ${files.length} 个媒体文件`, 'ok');
+      }
+      else toast('该目录及其子目录下没有找到媒体文件', 'err');
     }
   } catch (e) { toast('选择目录失败：' + e, 'err'); }
 }
