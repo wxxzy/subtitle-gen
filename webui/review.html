@@ -71,10 +71,17 @@ button.icon-only svg{margin:0}
 
 .main{display:flex;gap:0;flex:1;min-height:0;overflow:hidden}
 
-/* ---------------- 左侧播放器 ---------------- */
+/* ---------------- 三栏：播放器 / 字幕列表 / 轨道与样式 ---------------- */
 .left{
-  flex:0 0 42%;min-width:340px;max-width:640px;
+  flex:0 0 34%;min-width:300px;max-width:620px;
   display:flex;flex-direction:column;border-right:1px solid var(--line);
+  background:var(--card);min-height:0;
+}
+/* 中栏与右栏共用 r-head/cue 样式；中栏自适应，右栏固定宽度 */
+.center{flex:1;min-width:320px;display:flex;flex-direction:column;background:var(--card)}
+.side{
+  flex:0 0 290px;min-width:250px;max-width:360px;
+  display:flex;flex-direction:column;border-left:1px solid var(--line);
   background:var(--card);min-height:0;
 }
 .stage{
@@ -154,10 +161,17 @@ button.icon-only svg{margin:0}
 .tb-hint{font-size:10.5px;color:var(--ink3);line-height:1.5}
 
 /* 样式面板 */
-.style-panel{
-  flex-shrink:0;padding:10px 12px;border-bottom:1px solid var(--line);
-  background:#fafbfd;display:flex;flex-direction:column;gap:7px;
+.sp-tabs{display:flex;gap:4px;padding:8px 12px 0;background:#fafbfd;flex-shrink:0}
+.sp-tabs button{
+  flex:1;border:1px solid var(--line);background:#fff;color:var(--ink2);
+  border-radius:7px 7px 0 0;font-size:12px;padding:5px 0;
 }
+.sp-tabs button.on{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d);font-weight:600}
+.style-panel{
+  flex:1;min-height:0;overflow:auto;padding:10px 12px;
+  border-top:1px solid var(--line);background:#fafbfd;display:flex;flex-direction:column;gap:7px;
+}
+.tab-pane{display:flex;flex-direction:column;gap:7px}
 .sp-row{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
 .sp-row label{color:var(--ink2);font-size:12px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
 .sp-row input[type=text]{width:122px}
@@ -269,7 +283,13 @@ button.icon-only svg{margin:0}
 }
 .c-text:hover{border-color:var(--line)}
 .c-text:focus{border-color:var(--brand);background:#fff;box-shadow:0 0 0 3px var(--brand-soft)}
-.c-text[contenteditable="false"]{cursor:pointer}
+.c-text[contenteditable="false"]{cursor:default}
+.c-trans{
+  font-size:12px;line-height:1.55;color:var(--ink3);
+  padding:2px 6px;margin-top:2px;white-space:pre-wrap;word-break:break-word;
+}
+.c-acts .act-edit{color:var(--brand-d)}
+.c-acts .act-del:hover{color:var(--err);border-color:#f5d4d5;background:var(--err-soft)}
 .c-flag{
   font-size:10px;color:var(--warn);font-weight:700;
   position:absolute;right:9px;top:8px;
@@ -348,7 +368,8 @@ textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
 .tl-btn svg{width:12px;height:12px}
 .tl-zoom{display:flex;align-items:center;gap:6px;margin-left:auto}
 .tl-zoom input[type=range]{width:130px;accent-color:var(--brand);cursor:pointer}
-.tl-hint{font-size:11px;color:var(--ink3)}
+.tl-hint{font-size:11px;color:var(--ink3);white-space:nowrap}
+.tl-search{width:150px;font-size:11.5px;padding:3px 8px}
 
 .tl-scroll{
   flex:1;overflow-x:auto;overflow-y:hidden;position:relative;min-height:0;
@@ -444,8 +465,11 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
       <button id="btnLoadSub" title="替换当前主字幕轨；要叠加其它语种请用「+ 添加字幕轨」">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>载入字幕
       </button>
-      <button id="btnSave" class="primary">
+      <button id="btnSave">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/><path d="M17 21v-8H7v8M7 3v5h8"/></svg>保存
+      </button>
+      <button id="btnExport" class="primary" title="按当前样式把字幕烧录进视频，生成 MP4">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 3v12m0 0l-4-4m4 4l4-4M4 17v3h16v-3"/></svg>导出视频
       </button>
     </div>
   </div>
@@ -502,8 +526,8 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
       </div>
     </div>
 
-    <!-- 右：字幕列表 -->
-    <div class="right">
+    <!-- 中：字幕列表 -->
+    <div class="center">
       <div class="r-head">
         <div class="rh-main">
           <h3>字幕</h3>
@@ -520,6 +544,15 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
           <button class="ghost" id="btnToggleStyle" title="设置字幕样式、位置并合成视频">样式与合成</button>
         </div>
       </div>
+      <div class="r-body" id="cueBox">
+        <div class="empty">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6h16M4 11h16M4 16h9"/></svg>
+          <p>还没有字幕</p>
+          <div class="sub">点右上角「载入字幕」选择 srt 文件<br>或从主界面校对已完成的任务</div>
+        </div>
+      </div>
+    <!-- 右：字幕轨 + 样式/合成 -->
+    <div class="side">
       <!-- 字幕轨：多个语种同时叠加。每条轨可单独开关/定位/配色 -->
       <div class="track-bar" id="trackBar">
         <div class="tb-head">
@@ -531,8 +564,13 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
         <div id="trackList"></div>
         <div class="tb-hint">多条轨同时叠加显示，点轨道上的「编辑」即可逐句修改任意一条；合成时按各轨样式一次烧录。</div>
       </div>
-      <!-- 样式面板：默认收起，展开后视频区仍然可见，改样式即刻生效 -->
-      <div class="style-panel" id="stylePanel" style="display:none">
+      <!-- 样式 / 合成 分栏 -->
+      <div class="sp-tabs" id="spTabs">
+        <button data-tab="style" class="on">样式</button>
+        <button data-tab="export">合成</button>
+      </div>
+      <div class="style-panel" id="stylePanel">
+        <div class="tab-pane" data-pane="style">
         <div class="sp-row">
           <label>字体</label>
           <input type="text" id="stFont" value="Microsoft YaHei" placeholder="字体名">
@@ -556,6 +594,8 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
           <label title="白字压白背景时，把描边改成深色就能看清">描边色</label>
           <input type="color" id="stOutlineColor" value="#000000" title="描边颜色">
         </div>
+        </div><!-- /tab-pane style -->
+        <div class="tab-pane" data-pane="export" style="display:none">
         <div class="sp-row">
           <label title="烧录前等比缩小画面；字幕视觉大小不变">合成分辨率</label>
           <select id="stRenderHeight" title="4320×7680 等超高分辨率超出 NVENC 能力，缩到 1920 才能走 GPU">
@@ -592,16 +632,11 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
           <button id="stOpenOut" style="display:none">打开输出目录</button>
           <button class="primary" id="stRender">按此样式合成视频</button>
         </div>
+        </div><!-- /tab-pane export -->
         <div class="sp-hint" id="stHint">改动即时显示在播放器里；合成会按同样样式生成 MP4（输出到视频同目录）。</div>
       </div>
+    </div><!-- /.side -->
 
-      <div class="r-body" id="cueBox">
-        <div class="empty">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M4 6h16M4 11h16M4 16h9"/></svg>
-          <p>还没有字幕</p>
-          <div class="sub">点右上角「载入字幕」选择 srt 文件<br>或从主界面校对已完成的任务</div>
-        </div>
-      </div>
       <div class="r-foot">
         <span>点击某句跳到对应位置</span>
         <span><span class="kbd">空格</span> 播放</span>
@@ -611,8 +646,8 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
         <span class="grow" style="flex:1"></span>
         <span id="footHint"></span>
       </div>
-    </div>
-  </div>
+    </div><!-- /.center -->
+  </div><!-- /.main -->
 
   <!-- 时间轴编辑器 -->
   <div class="tl">
@@ -626,6 +661,8 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
       </button>
       <button class="tl-btn" id="tlSplit" title="在播放头处拆分当前句">拆分</button>
       <button class="tl-btn" id="tlMerge" title="与下一句合并">合并</button>
+      <span class="tl-spacer" style="flex:1"></span>
+      <input class="cue-search tl-search" id="tlSearch" placeholder="搜索字幕…" title="与字幕列表搜索同步">
       <span class="tl-zoom">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="width:13px;height:13px;color:var(--ink3)"><circle cx="11" cy="11" r="7"/><path d="M21 21l-4.3-4.3M8 11h6"/></svg>
         <input type="range" id="tlZoom" min="0" max="100" value="30" title="时间轴缩放">
@@ -728,6 +765,27 @@ function activeTrack(){
   return S.tracks.find(x => x && x.id === S.editTrackId)
       || S.tracks.find(x => x && x.primary) || S.tracks[0] || null;
 }
+// 字幕列表同屏双语：当前轨正文 + 另一条轨的同时间译文
+function pairedTrack(cur){
+  const tracks = S.tracks.filter(t => t && t !== cur && (t.cues||[]).length);
+  if (!tracks.length) return null;
+  // 当前编辑的是附加轨时优先配主轨；编辑主轨时取第一条附加轨
+  if (cur && !cur.primary){
+    const p = tracks.find(t => t.primary);
+    if (p) return p;
+  }
+  return tracks.find(t => !t.primary) || tracks[0];
+}
+function cueTextNear(cues, t){
+  if (!cues || !cues.length) return '';
+  let best = null, gap = Infinity;
+  for (const c of cues){
+    const g = Math.abs((c.start||0) - (t||0));
+    if (g < gap){ gap = g; best = c; }
+  }
+  return best ? String(best.text||'').replace(/\n/g, ' / ') : '';
+}
+
 function setEditTrack(id){
   const t = S.tracks.find(x => x && x.id === id);
   if (!t || t.id === S.editTrackId) return;
@@ -903,20 +961,26 @@ function renderCues(){
     return;
   }
 
+  const curTrack = activeTrack();
+  const other = pairedTrack(curTrack);
   box.innerHTML = list.map(c => {
     const i = S.cues.indexOf(c);
     const edited = c.text !== c.orig;
     const cls = ['cue'];
     if (i === S.cur) cls.push('cur');
     if (edited) cls.push('edited');
+    const trans = other ? cueTextNear(other.cues, c.start) : '';
     return `<div class="${cls.join(' ')}" data-i="${i}">
       <div class="c-no">${i+1}</div>
       <div class="c-time">${fmtT(c.start)}<br><span class="dur">${fmtT(c.end)} · ${c.end-c.start < 0.1 ? '0.0' : (c.end-c.start).toFixed(1)}s</span></div>
       <div class="c-main">
-        <div class="c-text" contenteditable="true" spellcheck="false"
+        <div class="c-text" contenteditable="false" spellcheck="false"
              data-i="${i}">${escapeHtml(c.text)}</div>
+        ${trans ? `<div class="c-trans">${escapeHtml(trans)}</div>` : ''}
       </div>
       <div class="c-acts">
+        <button data-act="edit" data-i="${i}" class="act-edit" title="编辑这一句（点文字也可进入编辑）">✎</button>
+        <button data-act="del" data-i="${i}" class="act-del" title="删除这一句">🗑</button>
         <button data-act="play" data-i="${i}" title="播放本句">▶</button>
         <button data-act="setstart" data-i="${i}" title="把开始时间设为当前播放位置">⟦</button>
         <button data-act="setend" data-i="${i}" title="把结束时间设为当前播放位置">⟧</button>
@@ -935,8 +999,8 @@ function bindCueEvents(){
   // 点击行 -> 跳转
   $$('#cueBox .cue').forEach(row => {
     row.addEventListener('mousedown', (e) => {
-      // 编辑框内的操作不触发跳转
-      if (e.target.classList.contains('c-text')) return;
+      // 文字区只读，点击不跳转也不编辑（点笔才进入编辑）
+      if (e.target.closest('.c-text')) return;
       if (e.target.closest('.c-acts')) return;
       const i = +row.dataset.i;
       jumpTo(i);
@@ -977,6 +1041,23 @@ function bindCueEvents(){
     b.addEventListener('click', (e) => {
       e.stopPropagation();
       const i = +b.dataset.i, act = b.dataset.act;
+      if (act === 'edit'){
+        const row = b.closest('.cue'), el = row.querySelector('.c-text');
+        const on = el.getAttribute('contenteditable') !== 'true';
+        $$('#cueBox .c-text').forEach(x => x.setAttribute('contenteditable','false'));
+        el.setAttribute('contenteditable', on ? 'true' : 'false');
+        if (on){ el.focus(); const r=document.createRange(); r.selectNodeContents(el);
+          const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+        return;
+      }
+      if (act === 'del'){
+        // 直接删并可撤销（Ctrl+Z / 底部「撤销」），不多弹确认打断校对节奏
+        tlPushHist();
+        S.cues.splice(i,1);
+        markDirty(); S.cur = Math.min(i, S.cues.length-1);
+        renderCues(); toast('已删除该句，可撤销恢复', 'ok');
+        return;
+      }
       if (act === 'play'){ S.cur = i; playCue(i); }
       else if (act === 'setstart' && media){
         S.cues[i].start = media.currentTime;
@@ -1060,7 +1141,11 @@ function focusCue(i){
   if (!row) return;
   jumpTo(i);
   const el = row.querySelector('.c-text');
-  if (el) el.focus();
+  if (el){
+    $$('#cueBox .c-text').forEach(x => x.setAttribute('contenteditable','false'));
+    el.setAttribute('contenteditable','true');
+    el.focus();
+  }
 }
 
 function syncCurrentByTime(t){
@@ -1475,10 +1560,31 @@ function buildRenderTracks(st){
 }
 
 function bindStyleUI(){
+  // 样式/合成 tab 切换
+  $$('#spTabs button').forEach(b => {
+    b.onclick = () => {
+      $$('#spTabs button').forEach(x => x.classList.toggle('on', x === b));
+      $$('#stylePanel .tab-pane').forEach(p => {
+        p.style.display = (p.dataset.pane === b.dataset.tab) ? '' : 'none';
+      });
+      applyOverlayStyle();
+    };
+  });
+  // 顶栏「导出视频」= 原「按此样式合成视频」
+  $('#btnExport').onclick = () => {
+    $$('#spTabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'export'));
+    $$('#stylePanel .tab-pane').forEach(p => {
+      p.style.display = (p.dataset.pane === 'export') ? '' : 'none';
+    });
+    $('#stRender').click();
+  };
+  // 中栏旧按钮：直接切到样式 tab，不再折叠面板
   $('#btnToggleStyle').onclick = () => {
-    const p = $('#stylePanel');
-    p.style.display = p.style.display === 'none' ? '' : 'none';
-    if (p.style.display !== 'none') applyOverlayStyle();
+    $$('#spTabs button').forEach(x => x.classList.toggle('on', x.dataset.tab === 'style'));
+    $$('#stylePanel .tab-pane').forEach(p => {
+      p.style.display = (p.dataset.pane === 'style') ? '' : 'none';
+    });
+    applyOverlayStyle();
   };
 
   // ---- 字幕轨面板 ----
@@ -1662,17 +1768,24 @@ function bindUI(){
     };
   });
 
-  // 搜索：实时过滤当前编辑轨，Esc 清空并退出
-  const searchEl = $('#cueSearch');
-  searchEl.addEventListener('input', () => {
-    S.search = searchEl.value || '';
+  // 搜索：实时过滤当前编辑轨，Esc 清空并退出。
+  // 中栏与时间轴两个搜索框互相同步（截图设计里搜索在时间轴工具条）。
+  const searchEls = [$('#cueSearch'), $('#tlSearch')].filter(Boolean);
+  const applySearch = (from) => {
+    S.search = from.value || '';
+    searchEls.forEach(e => { if (e !== from) e.value = S.search; });
     renderCues();
-  });
-  searchEl.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape'){
-      e.preventDefault(); e.stopPropagation();
-      searchEl.value = ''; S.search = ''; renderCues(); searchEl.blur();
-    }
+  };
+  searchEls.forEach(searchEl => {
+    searchEl.addEventListener('input', () => applySearch(searchEl));
+    searchEl.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape'){
+        e.preventDefault(); e.stopPropagation();
+        S.search = '';
+        searchEls.forEach(e => { e.value = ''; });
+        renderCues(); searchEl.blur();
+      }
+    });
   });
 
   // 批量纠错入口（对话框早已存在，之前没有任何按钮能打开它）
@@ -1902,7 +2015,7 @@ function applySubtitle(data, opt){
   S.dirty = false;
   // 换会话时清空搜索，避免旧关键词把新字幕整列表过滤成空
   S.search = '';
-  if ($('#cueSearch')) $('#cueSearch').value = '';
+  ['#cueSearch','#tlSearch'].forEach(sel => { if ($(sel)) $(sel).value = ''; });
   // 主轨与 S.cues 共用同一个数组，逐句编辑会同步反映到浮层/合成
   setPrimaryTrack(data);
   syncDirty();
