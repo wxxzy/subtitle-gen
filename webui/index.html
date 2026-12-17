@@ -171,6 +171,10 @@ button.icon-only svg{margin:0}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .q-sub{font-size:11px;color:var(--ink3);margin-top:1px;display:flex;gap:8px;align-items:center}
+.q-dir{
+  font-size:10.5px;color:var(--brand-d);margin-top:2px;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
 .q-sub .sep{color:#d3dae4}
 .q-tag{
   font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;
@@ -1050,6 +1054,16 @@ const fmtClock = (s) => {
   return m+':'+String(r).padStart(2,'0');
 };
 const baseName = (p) => p.replace(/\\/g,'/').split('/').pop();
+const normalizeDir = (p) => String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+const dirOf = (p) => String(p||'').replace(/\\/g,'/').replace(/\/[^/]*$/,'').replace(/\/+$/,'').toLowerCase();
+// 相对扫描根目录的子目录；根目录直属文件返回空串
+const relDir = (p, root) => {
+  if (!root || !p) return '';
+  const d = dirOf(p), r = normalizeDir(root);
+  if (!d || d === r) return '';
+  // 不在该根目录下（例如拖放混进来的文件）：不显示，免得甩一长串绝对路径
+  return d.startsWith(r + '/') ? d.slice(r.length + 1) : '';
+};
 const extOf = (p) => { const m = p.match(/\.[^.\\/]+$/); return m ? m[0].toLowerCase() : ''; };
 const isMedia = (p) => ALL_EXT.includes(extOf(p));
 
@@ -1076,6 +1090,9 @@ function renderQueue() {
       ? `<div class="q-prog"><i style="width:${Math.round(f.progress*100)}%"></i></div>` : '';
     const dur = f.duration ? `<span class="sep">·</span>${fmtDur(f.duration)}` : '';
     const sz  = f.size ? `<span class="sep">·</span>${fmtSize(f.size)}` : '';
+    // 递归扫描进来的文件带 rel（相对扫描根目录的子目录），同名文件靠它区分
+    const dir = f.rel
+      ? `<div class="q-dir" title="来自子目录：${escapeHtml(f.rel)}">📁 ${escapeHtml(f.rel)}</div>` : '';
     const err = st==='fail' && f.errorMsg
       ? `<div class="q-sub" style="color:var(--err);margin-top:3px">${escapeHtml(f.errorMsg)}</div>` : '';
     return `<div class="qrow ${cls}" draggable="${!S.running}" data-id="${f.id}">
@@ -1083,6 +1100,7 @@ function renderQueue() {
       <div class="q-ico">${(f.ext||'').replace('.','').toUpperCase().slice(0,4)||'?'}</div>
       <div class="q-main">
         <div class="q-name" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</div>
+        ${dir}
         <div class="q-sub">${tagCls?`<span class="q-tag ${tagCls}">${label}</span>`:label}${dur}${sz}</div>
         ${err}${prog}
       </div>
@@ -1178,7 +1196,8 @@ function updateRunBtn() {
 }
 
 // ---------- 添加文件 ----------
-async function addPaths(paths) {
+async function addPaths(paths, opts) {
+  const root = opts && opts.root ? opts.root : '';
   const valid = paths.filter(isMedia);
   const skipped = paths.length - valid.length;
   if (!valid.length) {
@@ -1193,6 +1212,7 @@ async function addPaths(paths) {
   for (const p of fresh) {
     S.queue.push({
       id: ++seq, path: p, name: baseName(p), ext: extOf(p),
+      rel: relDir(p, root), root: root || '',
       size: 0, duration: 0, status: 'idle', progress: null, msg: '',
     });
   }
@@ -1266,8 +1286,11 @@ async function pickDir() {
     if (r) {
       const files = await window.pywebview.api.list_media(r);
       if (files && files.length){
-        addPaths(files);
-        toast(`已扫描目录及子目录，找到 ${files.length} 个媒体文件`, 'ok');
+        addPaths(files, { root: r });
+        const sub = files.filter(p => dirOf(p) !== normalizeDir(r)).length;
+        toast(`已扫描 ${baseName(normalizeDir(r))}` +
+              (sub ? `（含 ${sub} 个子目录文件）` : '') +
+              `，找到 ${files.length} 个媒体文件`, 'ok');
       }
       else toast('该目录及其子目录下没有找到媒体文件', 'err');
     }
