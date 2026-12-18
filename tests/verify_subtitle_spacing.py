@@ -29,6 +29,7 @@ win = webview.create_window("probe", versioned_url(REVIEW_HTML), js_api=api,
 
 JS = r"""
 (() => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
   const wrapped = 'We can have dinner at seven\no\'clock.';
   const calls = [];
   const api = window.pywebview.api;
@@ -38,7 +39,7 @@ JS = r"""
     return Promise.resolve({ok:true, path:'probe.mp4', tracks:0,
                             codec:'h264', size:[1,1]});
   };
-  const run = (key) => {
+  const run = async (key) => {
     S.cues = [{start:0, end:2, text:wrapped}];
     S.tracks = [
       {id:'primary', key:key, path:key, label:'主字幕', primary:true, enabled:true,
@@ -47,23 +48,32 @@ JS = r"""
        enabled:true, cues:[{start:0, end:2, text:'我们可以七点吃晚饭。'}],
        position:'bottom', offset:0, color:'#FFFFFF', font_size:0, bold:false},
     ];
+    const before = calls.length;
     const btn = document.querySelector('#stRender');
     btn.disabled = false;
     btn.click();
-    const tracks = calls[calls.length - 1][3] || [];
+    // #stRender.onclick 是 async（会先 await encoder_info），需要等它真的调到 render_video
+    for (let i = 0; i < 80 && calls.length === before; i++) await sleep(10);
+    await sleep(10);
+    const arg = calls[calls.length - 1];
+    const tracks = (arg && arg[3]) || [];
     return tracks.map(t => ({label:t.label, n:t.cues.length,
                              text:t.cues.length ? t.cues[0].text : ''}));
   };
-  const mono = run('movie.en.srt');
-  const bi = run('movie.zh-en.bilingual.srt');
-  api.render_video = orig;
-  return JSON.stringify({
-    mono, bi,
-    ok: mono.length === 2 && mono[0].text === wrapped
-        && !mono.some(t => t.label === '译文')
-        && bi.length === 3
-        && bi.some(t => t.label === '译文' && t.text === "o'clock."),
-  });
+  window.__RES = null;
+  (async () => {
+    const mono = await run('movie.en.srt');
+    const bi = await run('movie.zh-en.bilingual.srt');
+    api.render_video = orig;
+    window.__RES = JSON.stringify({
+      mono, bi,
+      ok: mono.length === 2 && mono[0].text === wrapped
+          && !mono.some(t => t.label === '译文')
+          && bi.length === 3
+          && bi.some(t => t.label === '译文' && t.text === "o'clock."),
+    });
+  })().catch(e => { window.__RES = JSON.stringify({ok:false, error:String(e)}); });
+  return 'started';
 })()
 """
 
@@ -77,9 +87,17 @@ def driver():
         except Exception:
             pass
     try:
-        raw = win.evaluate_js(JS)
+        win.evaluate_js(JS)
+        raw = None
+        for _ in range(50):
+            time.sleep(0.2)
+            raw = win.evaluate_js("window.__RES")
+            if raw:
+                break
         if raw:
             res = json.loads(raw)
+        else:
+            res = {"ok": False, "error": "probe timeout"}
     except Exception as e:
         res = {"ok": False, "error": f"{type(e).__name__}: {e}"}
     open(RESULT, "w", encoding="utf-8").write(json.dumps(res, ensure_ascii=False))
