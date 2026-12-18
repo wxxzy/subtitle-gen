@@ -83,6 +83,31 @@ JS = r"""
     document.querySelector('#cueBox [data-act="edit"]').click();
     R.editableAfterPen = document.querySelector('#cueBox .c-text').getAttribute('contenteditable') === 'true';
 
+    // 双击字幕行 -> 进入编辑（与点笔等价）：先把状态复位成只读
+    Array.from(document.querySelectorAll('#cueBox .c-text'))
+         .forEach(e => e.setAttribute('contenteditable', 'false'));
+    const rows = document.querySelectorAll('#cueBox .cue');
+    const second = rows[1];
+    const secondText = second.querySelector('.c-text');
+    second.dispatchEvent(new MouseEvent('dblclick', {bubbles:true, cancelable:true}));
+    R.dblEditable = secondText.getAttribute('contenteditable') === 'true'
+        && document.querySelectorAll('#cueBox .c-text')[0].getAttribute('contenteditable') === 'false';
+    R.dblFocus = document.activeElement === secondText;
+    const selTxt = (window.getSelection() || '').toString ? window.getSelection().toString().trim() : '';
+    R.dblSelected = selTxt === secondText.textContent.trim() && selTxt.length > 0;
+    // 已在编辑态时再双击：不重新抢占（保留原生双击选词）
+    Array.from(document.querySelectorAll('#cueBox .c-text'))
+         .forEach(e => e.setAttribute('contenteditable', 'false'));
+    second.dispatchEvent(new MouseEvent('dblclick', {bubbles:true, cancelable:true}));
+    secondText.dispatchEvent(new MouseEvent('dblclick', {bubbles:true, cancelable:true}));
+    R.dblInEditKeeps = secondText.getAttribute('contenteditable') === 'true';
+    // 双击按钮区（.c-acts）不应触发进入编辑
+    Array.from(document.querySelectorAll('#cueBox .c-text'))
+         .forEach(e => e.setAttribute('contenteditable', 'false'));
+    second.querySelector('.c-acts').dispatchEvent(new MouseEvent('dblclick', {bubbles:true, cancelable:true}));
+    R.dblActsIgnored = Array.from(document.querySelectorAll('#cueBox .c-text'))
+                             .every(e => e.getAttribute('contenteditable') === 'false');
+
     // 删除 -> 少一条，可撤销
     document.querySelectorAll('#cueBox [data-act="del"]')[1].click();
     R.afterDelete = S.cues.length;
@@ -101,6 +126,7 @@ JS = r"""
         && R.tabs.join(',') === '样式,合成' && R.panes.join(',') === 'style,export'
         && R.cardCount === 2 && R.readonly && R.bilingual
         && R.editableAfterPen && R.afterDelete === 1 && R.afterUndo === 2
+        && R.dblEditable && R.dblFocus && R.dblSelected && R.dblInEditKeeps && R.dblActsIgnored
         && R.exportPaneShown && R.stylePaneHidden && R.timelineSearch;
   } catch (e) {
     R.error = 'JS: ' + e.message + ' | ' + (e.stack||'').split('\n')[1];
@@ -163,7 +189,8 @@ def main() -> int:
         return 1
 
     for k in ("cols", "sideSibling", "sideRightOfCenter", "exportBtn", "tabs", "panes", "cardCount", "readonly",
-              "transTexts", "editableAfterPen", "afterDelete", "afterUndo",
+              "transTexts", "editableAfterPen", "dblEditable", "dblFocus", "dblSelected",
+              "dblInEditKeeps", "dblActsIgnored", "afterDelete", "afterUndo",
               "exportPaneShown", "stylePaneHidden", "timelineSearch"):
         print(f"  {k}: {json.dumps(d.get(k), ensure_ascii=False)}")
     ok = bool(d.get("ok"))

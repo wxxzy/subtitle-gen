@@ -1103,15 +1103,40 @@ function renderCues(){
   tlRender();          // 列表与时间轴保持同步
 }
 
+// 进入某句的编辑态：只允许当前句可编辑，聚焦并全选内容
+// （点铅笔按钮与双击字幕行共用这一入口）
+function enterCueEdit(row){
+  if (!row) return;
+  const el = row.querySelector('.c-text');
+  if (!el) return;
+  $$('#cueBox .c-text').forEach(x => x.setAttribute('contenteditable','false'));
+  el.setAttribute('contenteditable','true');
+  el.focus();
+  try {
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const sel = window.getSelection();
+    if (sel){ sel.removeAllRanges(); sel.addRange(r); }
+  } catch (_) {}
+}
+
 function bindCueEvents(){
-  // 点击行 -> 跳转
+  // 点击行 -> 跳转；双击 -> 进入编辑（与点铅笔按钮等价）
   $$('#cueBox .cue').forEach(row => {
     row.addEventListener('mousedown', (e) => {
-      // 文字区只读，点击不跳转也不编辑（点笔才进入编辑）
+      // 文字区只读，单击不跳转也不编辑（点笔或双击才进入编辑）
       if (e.target.closest('.c-text')) return;
       if (e.target.closest('.c-acts')) return;
       const i = +row.dataset.i;
       jumpTo(i);
+    });
+    row.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.c-acts')) return;   // 按钮自己的双击不抢
+      const el = row.querySelector('.c-text');
+      if (!el) return;
+      if (el.getAttribute('contenteditable') === 'true') return;  // 已在编辑：保留原生双击选词
+      e.preventDefault();
+      enterCueEdit(row);
     });
   });
   // 编辑内容
@@ -1150,12 +1175,7 @@ function bindCueEvents(){
       e.stopPropagation();
       const i = +b.dataset.i, act = b.dataset.act;
       if (act === 'edit'){
-        const row = b.closest('.cue'), el = row.querySelector('.c-text');
-        const on = el.getAttribute('contenteditable') !== 'true';
-        $$('#cueBox .c-text').forEach(x => x.setAttribute('contenteditable','false'));
-        el.setAttribute('contenteditable', on ? 'true' : 'false');
-        if (on){ el.focus(); const r=document.createRange(); r.selectNodeContents(el);
-          const sel=window.getSelection(); sel.removeAllRanges(); sel.addRange(r); }
+        enterCueEdit(b.closest('.cue'));
         return;
       }
       if (act === 'del'){
@@ -1250,12 +1270,7 @@ function focusCue(i){
   const row = document.querySelector(`#cueBox .cue[data-i="${i}"]`);
   if (!row) return;
   jumpTo(i);
-  const el = row.querySelector('.c-text');
-  if (el){
-    $$('#cueBox .c-text').forEach(x => x.setAttribute('contenteditable','false'));
-    el.setAttribute('contenteditable','true');
-    el.focus();
-  }
+  enterCueEdit(row);
 }
 
 function syncCurrentByTime(t){
