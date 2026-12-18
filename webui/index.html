@@ -1484,12 +1484,18 @@ function collectSettings() {
 }
 
 let saveTimer = null;
+// 用户是否在 api 就绪前就动过设置：boot 恢复配置时据此避免把用户刚点的选项覆盖回去
+let settingsTouched = false;
 function saveSettings() {
+  settingsTouched = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const s = collectSettings();
     S.settings = s;
-    window.pywebview.api.save_settings(s).catch(()=>{});
+    const api = window.pywebview && window.pywebview.api;
+    // api 还没注入（启动初期）：本次不落盘，boot 拿到 api 后会补存
+    if (!api || typeof api.save_settings !== 'function') return;
+    api.save_settings(s).catch(()=>{});
   }, 350);
 }
 
@@ -1763,7 +1769,8 @@ function initSettings() {
     const gk = $('#btnGetKey');
     if (gk) gk.onclick = () => {
       const u = gk.dataset.url;
-      if (u) window.pywebview.api.open_url(u);
+      const api = window.pywebview && window.pywebview.api;
+      if (u && api && api.open_url) api.open_url(u);
     };
     const tl = $('#btnTestLlm');
     if (tl) tl.onclick = testLlm;
@@ -1803,8 +1810,10 @@ function initSettings() {
   }
 
   $('#btnPickOut').onclick = async () => {
-    const r = await window.pywebview.api.pick_folder();
-    if (r) { $('#sOut').value = r; saveSettings(); }
+    try {
+      const r = await window.pywebview.api.pick_folder();
+      if (r) { $('#sOut').value = r; saveSettings(); }
+    } catch (e) { toast('打开文件夹对话框失败：' + e, 'err'); }
   };
   $('#btnResetSet').onclick = async () => {
     const ok = await confirmDialog({
@@ -2667,12 +2676,12 @@ function pickReviewFile(files) {
 }
 
 // ---------- 启动 ----------
-// pywebview 注入时机不确定：ready 事件和兜底轮询可能各触发一次 boot，
-// 用一次性标志保证初始化（尤其全局事件监听）只执行一遍，避免快捷键被双注册。
-let booted = false;
-async function boot() {
-  if (booted) return;
-  booted = true;
+// 纯前端交互（只操作 DOM，不碰 window.pywebview.api）在脚本解析完就立即绑定：
+// pywebview 注入 api 需要时间（WebView2 冷启动可能几百毫秒到数秒），
+// 这段时间窗口已经可见，如果按钮绑定都塞在 boot() 里，点眼睛/切 Tab/点分段
+// 全都没反应，用户会以为界面坏了、只能反复点等它「生效」。
+// 真正依赖 api 的流程（环境探测、恢复设置、事件轮询）仍放在 boot() 等 apiReady。
+function bindLocalUI() {
   initDrop();
   initSettings();
   initPreview();
@@ -2682,6 +2691,15 @@ async function boot() {
   try {
     toggleLog(localStorage.getItem('subgen_log_open') === '1');
   } catch (e) { toggleLog(false); }
+}
+bindLocalUI();
+
+// pywebview 注入时机不确定：ready 事件和兜底轮询可能各触发一次 boot，
+// 用一次性标志保证初始化（尤其全局事件监听）只执行一遍，避免快捷键被双注册。
+let booted = false;
+async function boot() {
+  if (booted) return;
+  booted = true;
   // 不能把 run 直接当回调：点击事件的 MouseEvent 会被当成 onlyPaths 传进去
   $('#btnRun').onclick = () => run();
   $('#btnCancel').onclick = cancelJob;
@@ -2780,12 +2798,19 @@ async function boot() {
     // 顺序反了的话给 <select> 设值会失败（选项还不存在）
     await loadProviders();
 
-    const st = await window.pywebview.api.load_settings();
-    if (st && Object.keys(st).length) {
-      applySettings(st);
-      toast('已恢复上次设置', 'ok');
-    } else {
+    if (settingsTouched) {
+      // api 就绪前用户已经动过设置（比如切了格式/后端）：跳过恢复旧配置，
+      // 重新起一次 debounce，等下拉都填好后把当前界面值补存一次
+      saveSettings();
       syncVisibility();
+    } else {
+      const st = await window.pywebview.api.load_settings();
+      if (st && Object.keys(st).length) {
+        applySettings(st);
+        toast('已恢复上次设置', 'ok');
+      } else {
+        syncVisibility();
+      }
     }
   } catch (e) {
     syncVisibility();
