@@ -739,6 +739,7 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
             </select>
           </div>
           <div class="sp-hint">分辨率选「原尺寸」时建议编码选 HEVC；H.264 会先缩到 ≤1920 再烧录，字看起来一样大。</div>
+          <div class="sp-hint" id="stEncHint"></div>
           <div class="sp-ft">
             <button class="primary" id="stRender">按此样式合成视频</button>
             <button id="stOpenOut" style="display:none">打开输出目录</button>
@@ -979,6 +980,45 @@ function fmtShort(s){
   s = Math.max(0, s||0);
   const m = Math.floor(s/60), sec = (s%60);
   return String(m).padStart(2,'0')+':'+sec.toFixed(1).padStart(4,'0');
+}
+
+// ---------- 合成编码方式提示（GPU / CPU） ----------
+// 后端 nvenc=GPU 硬件编码（快），x264/x265=CPU 软件编码（慢）。
+function encoderLabel(enc){
+  if (enc === 'nvenc') return 'GPU 硬件编码（NVENC）';
+  if (enc === 'x264') return 'CPU 软件编码（x264，较慢）';
+  if (enc === 'x265') return 'CPU 软件编码（x265，较慢）';
+  return '';
+}
+let encProbeCache = {};
+async function refreshEncoderHint(force){
+  const el = $('#stEncHint');
+  if (!el) return;
+  const codecEl = $('#stCodec');
+  const codec = (codecEl && codecEl.value) || (S.style && S.style.render_codec) || 'h264';
+  if (force) delete encProbeCache[codec];
+  if (encProbeCache[codec] === undefined){
+    el.textContent = '正在检测编码方式…';
+    let enc = '';
+    try {
+      const api = window.pywebview && window.pywebview.api;
+      if (api && typeof api.encoder_info === 'function'){
+        const r = await api.encoder_info(codec);
+        if (r && r.ok) enc = r.encoder || '';
+      }
+    } catch(e){ /* 探测失败不阻塞界面 */ }
+    encProbeCache[codec] = enc;
+  }
+  const enc = encProbeCache[codec] || '';
+  if (enc === 'nvenc'){
+    el.innerHTML = '本次编码：<b style="color:var(--brand-d)">' + encoderLabel(enc)
+      + '</b> · 使用显卡硬件加速，速度快。';
+  } else if (enc){
+    el.innerHTML = '本次编码：<b style="color:var(--warn)">' + encoderLabel(enc)
+      + '</b> · 未检测到可用的 NVIDIA GPU 编码，将用 CPU 编码，耗时明显更长。';
+  } else {
+    el.textContent = '';
+  }
 }
 
 // ---------- 载入 ----------
@@ -1803,6 +1843,7 @@ function bindStyleUI(){
         p.style.display = (p.dataset.pane === b.dataset.tab) ? '' : 'none';
       });
       applyOverlayStyle();
+      if (b.dataset.tab === 'export') refreshEncoderHint();
     };
   });
   // 顶栏「导出视频」= 原「按此样式合成视频」
@@ -1881,6 +1922,7 @@ function bindStyleUI(){
       }
       applyOverlayStyle();
       syncOverlay();
+      if (id === 'stCodec') refreshEncoderHint();
     };
     el.addEventListener('input', onChange);
     el.addEventListener('change', onChange);
@@ -1893,6 +1935,7 @@ function bindStyleUI(){
       else t.position = S.style.position;
     });
     fillStyleForm(); renderTrackBar(); applyOverlayStyle(); syncOverlay();
+    refreshEncoderHint();
     try { await window.pywebview.api.save_style(S.style); } catch(e){}
     toast('已恢复默认样式');
   };
@@ -1919,7 +1962,18 @@ function bindStyleUI(){
         if (!p || !p.running) return;
         const stage = p.stage || '合成中';
         const elapsed = Math.round(p.elapsed || 0);
-        let line = stage;
+        const encTxt = encoderLabel(p.encoder);
+        let line;
+        if (encTxt){
+          if (p.encoder === 'nvenc'){
+            line = '正在烧录 · GPU 硬件编码（NVENC）';
+          } else {
+            const why = String(stage).indexOf('回退') >= 0 ? 'NVENC 不可用/失败，已回退 ' : '';
+            line = '正在烧录 · ' + why + 'CPU 软件编码（' + p.encoder + '，较慢）';
+          }
+        } else {
+          line = stage;
+        }
         if (p.percent != null) line += ' ' + Math.round(p.percent) + '%';
         line += ' · 已用 ' + elapsed + 's';
         if (p.speed) line += ' · ' + p.speed;
@@ -1942,24 +1996,40 @@ function bindStyleUI(){
     btn.disabled = true; btn.textContent = '合成中…';
     hint.textContent = '正在生成 ASS 并烧录，请稍候…';
     $('#stOpenOut').style.display = 'none';
-    startRenderPoll();
     try {
       S.style = collectStyle();
+      // 合成前先预判编码方式：GPU（NVENC）快，CPU 软编明显慢，先讲清楚省得以为卡住
+      try {
+        const api = window.pywebview && window.pywebview.api;
+        if (api && typeof api.encoder_info === 'function'){
+          const ei = await api.encoder_info(S.style.render_codec || 'h264');
+          if (ei && ei.ok && ei.encoder){
+            hint.textContent = (ei.encoder === 'nvenc')
+              ? '准备合成 · GPU 硬件编码（NVENC），速度快'
+              : '准备合成 · CPU 软件编码（' + ei.encoder + '，较慢），请耐心等待…';
+          }
+        }
+      } catch(e){ /* 预判失败不影响合成 */ }
+      startRenderPoll();
       const tracks = buildRenderTracks(S.style);
       // 第 3 个参数是 out_path，必须留空；tracks 放第 4 个。
       // （早期写成 render_video(style, cues, tracks) 会把轨道数组当输出路径，
       //   后端交给 FFmpeg 后必然报 TypeError，表现为"合成失败"。）
       const r = await window.pywebview.api.render_video(S.style, primaryCues(), '', tracks);
       if (r && r.ok){
-        const enc = r.encoder === 'nvenc' ? ' · GPU 加速' : '';
         const fmt = r.codec === 'hevc' ? 'HEVC' : 'H.264';
+        const encTxt = encoderLabel(r.encoder);
+        const encPart = encTxt ? ' · ' + encTxt : '';
         const sz = (r.size && r.size[0] > 0) ? ` · ${r.size[0]}×${r.size[1]}` : '';
-        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨 · ' + fmt + enc + sz
+        const used = (typeof r.elapsed === 'number' && r.elapsed > 0)
+          ? (' · 耗时 ' + r.elapsed.toFixed(1) + 's') : '';
+        hint.innerHTML = '已合成 ' + (r.tracks || tracks.length) + ' 条字幕轨 · ' + fmt
+                         + encPart + sz + used
                          + '：<span style="color:var(--brand-d)">'
                          + escapeHtml(r.path) + '</span>';
         renderOut = r.path || '';
         $('#stOpenOut').style.display = renderOut ? '' : 'none';
-        toast('合成完成' + enc, 'ok');
+        toast('合成完成' + (encTxt ? ' · ' + encTxt : ''), 'ok');
       } else {
         hint.textContent = '合成失败：' + ((r && r.error) || '未知错误');
         toast('合成失败', 'err');

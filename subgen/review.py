@@ -442,6 +442,16 @@ class ReviewApi:
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
+    def encoder_info(self, codec: str = "h264") -> Dict[str, Any]:
+        """合成前预判本次会用 GPU（NVENC）还是 CPU 编码，供界面提前提示。"""
+        try:
+            from .audio import FFmpeg
+            ff = FFmpeg()
+            info = ff.plan_encoder(codec=codec or "h264")
+            return {"ok": True, **info}
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
     def render_progress(self) -> Dict[str, Any]:
         """合成进度快照。percent 为 None 时前端显示已用时（真实进度不可用）。"""
         with _RENDER_LOCK:
@@ -567,6 +577,7 @@ class ReviewApi:
                 "encoder": getattr(ff, "last_encoder", ""),
                 "codec": getattr(ff, "last_codec", use_codec),
                 "size": getattr(ff, "out_size", (0, 0)),
+                "elapsed": round(time.time() - start, 1),
             }
         except Exception as e:
             msg = f"{type(e).__name__}: {e}"

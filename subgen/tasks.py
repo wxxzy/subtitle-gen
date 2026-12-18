@@ -18,7 +18,7 @@ import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
-from .audio import FFmpeg, is_media_file, is_video
+from .audio import FFmpeg, encoder_label, is_media_file, is_video
 from .engine import TranscribeOptions, Transcriber
 from .formats import write_subtitle
 from .reporter import Cancelled, NullReporter, Reporter
@@ -221,6 +221,7 @@ class FileResult:
     device: str = ""
     outputs: List[str] = field(default_factory=list)
     burned: str = ""
+    burn_encoder: str = ""   # 实际烧录用的编码器（nvenc / x264 / x265）
     muxed: str = ""
     cleaned: str = ""
     subtitle_preview: List[dict] = field(default_factory=list)
@@ -628,7 +629,14 @@ def run_one(
         # 6) 烧录
         if opts.burn and is_video(src):
             rep.check_cancel()
-            rep.stage("burn", "烧录硬字幕…")
+            # 提前说明用 GPU 加速还是 CPU 软编：CPU 明显更慢，先讲清楚省得以为卡死
+            try:
+                _plan = ff.plan_encoder()
+            except Exception:
+                _plan = {"encoder": "x264", "gpu": False}
+            _burn_lbl = encoder_label(_plan.get("encoder", "")) or "CPU 软件编码"
+            rep.stage("burn", f"烧录硬字幕（{_burn_lbl}）…")
+            _burn_t0 = time.time()
             target = vid_base + ".hardburn.mp4"
             burn_srt = ""
             for suffix, _vc, _vl in variants:
@@ -643,6 +651,10 @@ def run_one(
                 burn_srt = os.path.join(tempfile.gettempdir(), "subgen_burn.srt")
                 write_subtitle(burn_srt, variants[-1][1], "srt")
             ff.burn(work_src, burn_srt, target, font=opts.font)
+            res.burn_encoder = getattr(ff, "last_encoder", "")
+            _burn_secs = time.time() - _burn_t0
+            rep.log(f"[烧录] 完成 · {encoder_label(res.burn_encoder) or '编码方式未知'}"
+                    f" · 耗时 {_burn_secs:.1f}s")
             res.burned = os.path.abspath(target)
             res.outputs.append(res.burned)
 

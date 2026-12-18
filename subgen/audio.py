@@ -162,6 +162,16 @@ def _nvenc_available(ffmpeg: str, codec: str = "h264_nvenc") -> bool:
     return ok
 
 
+def encoder_label(tag: str) -> str:
+    """把编码器标记翻成用户看得懂的文字：GPU 硬件编码快，CPU 软件编码慢。"""
+    t = (tag or "").lower()
+    if t == "nvenc":
+        return "GPU 硬件编码（NVENC）"
+    if t in ("x264", "x265"):
+        return f"CPU 软件编码（{t}，较慢）"
+    return ""
+
+
 class FFmpeg:
     def __init__(self) -> None:
         self.ffmpeg = _which("ffmpeg")
@@ -178,6 +188,21 @@ class FFmpeg:
         self.last_codec = "h264"
         # 最近一次 burn 的输出尺寸（烧录前可能等比降分辨率）
         self.out_size = (0, 0)
+
+    def plan_encoder(self, codec: str = "h264", encoder: str = "auto") -> dict:
+        """合成前预判会走 GPU（NVENC）还是 CPU（x264/x265），供界面/日志提前提示。
+
+        返回 {"encoder": "nvenc"|"x264"|"x265", "gpu": bool, "codec": codec}。
+        NVENC 探测结果按 ffmpeg 路径缓存，重复调用几乎零开销。
+        """
+        codec = (codec or "h264").lower()
+        if codec not in ("h264", "hevc"):
+            codec = "h264"
+        nv_name = "h264_nvenc" if codec == "h264" else "hevc_nvenc"
+        cpu_tag = "x264" if codec == "h264" else "x265"
+        if encoder in ("auto", "nvenc") and _nvenc_available(self.ffmpeg, nv_name):
+            return {"encoder": "nvenc", "gpu": True, "codec": codec}
+        return {"encoder": cpu_tag, "gpu": False, "codec": codec}
 
     # ------------------------------------------------------------ probe
 
@@ -366,7 +391,11 @@ class FFmpeg:
             raise RuntimeError("烧录失败：NVENC 不可用且未配置 CPU 回退")
 
         last_err = ""
+        has_nv = any(t == "nvenc" for _, t in attempts)
         for enc_args, tag in attempts:
+            # 阶段名：NVENC=烧录编码；仅 CPU 方案=CPU 编码；NVENC 失败后回退=CPU 回退
+            cur_stage = (("CPU 回退" if has_nv else "CPU 编码")
+                         if tag in ("x264", "x265") else "烧录编码")
             cmd = base + enc_args + [out]
             if progress_cb is None:
                 # 无观测需求时保持原来的 run 路径，行为/输出完全不变
@@ -393,7 +422,7 @@ class FFmpeg:
                     "percent": 0.0 if duration > 0 else None,
                     "out_time": 0.0, "speed": "", "encoder": tag,
                     # NVENC 失败后的第二段尝试要让用户知道在走 CPU 回退
-                    "stage": "CPU 回退" if tag in ("x264", "x265") else "烧录编码",
+                    "stage": cur_stage,
                 })
             except Exception:
                 pass
@@ -433,7 +462,8 @@ class FFmpeg:
                                 pct = 100.0
                             try:
                                 progress_cb({"percent": pct, "out_time": sec,
-                                             "speed": speed, "encoder": tag})
+                                             "speed": speed, "encoder": tag,
+                                             "stage": cur_stage})
                             except Exception:
                                 pass
             except Exception:
