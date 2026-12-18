@@ -658,6 +658,63 @@ def post_chat(base: str, key: str, body: Dict[str, Any], *,
     return data
 
 
+def _friendly_http_detail(raw: str, limit: int = 160) -> str:
+    """把上游错误响应压成一句人能看懂的话。
+
+    中转服务（OpenAI 兼容网关）的错误体通常是 JSON：
+        {"error": {"message": "Upstream service temporarily unavailable ..."}}
+    直接贴到界面上又长又有 \u003c 转义，用户只会以为是自己的 Key 错了。
+    这里优先取 error.message，再做长度截断。注意 json.loads 本身会正确解码
+    \\uXXXX，绝不能再对中文结果做 unicode_escape —— 那会把 UTF-8 字节当
+    latin-1，中文全变乱码。
+    """
+    if not raw:
+        return "(无响应内容)"
+    import json
+    text = raw.strip()
+    extracted = False
+    try:
+        obj = json.loads(text)
+        msg = None
+        if isinstance(obj, dict):
+            err = obj.get("error")
+            if isinstance(err, dict):
+                msg = err.get("message") or err.get("msg")
+            elif isinstance(err, str):
+                msg = err
+            if not msg:
+                msg = obj.get("message")
+        if msg is not None:
+            text = str(msg)
+            extracted = True
+    except Exception:
+        pass
+    # 有些中转返回的 JSON 是畸形的（比如多写一个没引号的 "request id:" 字段），
+    # json.loads 会整段失败。兜底用正则抠出 message 字段，仍能给人话。
+    if not extracted:
+        m = re.search(r'"message"\s*:\s*"((?:[^"\\]|\\.)*)"', raw)
+        if m:
+            try:
+                text = json.loads('"' + m.group(1) + '"')  # 顺带解码 \uXXXX
+            except Exception:
+                text = m.group(1)
+            extracted = True
+    # 极少数服务把 message 又转义一层（值里残留 \uXXXX 且是纯 ASCII）；
+    # 仅这种情况下补解一次，含中文的文本绝不碰，避免破坏 UTF-8。
+    if "\\u" in text and not re.search(r"[^\x00-\x7f]", text):
+        try:
+            import codecs
+            dec = codecs.decode(text, "unicode_escape")
+            if dec:
+                text = dec
+        except Exception:
+            pass
+    text = " ".join(text.split())  # 折叠换行/多余空白
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return text or "(空)"
+
+
 def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 90) -> Dict[str, Any]:
     """发一个最小请求验证配置是否可用。
 
@@ -702,9 +759,12 @@ def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 90) -> Dict[
     except urllib.error.HTTPError as e:
         detail = ""
         try:
-            detail = e.read().decode("utf-8", "replace")[:300]
+            detail = e.read().decode("utf-8", "replace")
         except Exception:
             pass
+        # 中转服务常把错误塞进 JSON（{"error":{"message":"..."}}），直接显示
+        # 会把整坨原文（含 \u003c 转义）糊到界面上，用户看不懂。这里抽 message。
+        detail = _friendly_http_detail(detail)
         hint = ""
         if e.code == 401:
             hint = "Key 无效或已过期"
@@ -714,6 +774,10 @@ def test_llm_connection(opts: "TranslateOptions", *, timeout: int = 90) -> Dict[
             hint = "账户余额不足"
         elif e.code == 429:
             hint = "触发限流，稍后再试或换模型"
+        elif 500 <= e.code <= 599:
+            # 502/503/504 多为中转方上游临时故障，重试通常能恢复，
+            # 不要误导用户去改本来正确的 Key / 端点。
+            hint = "服务端临时故障，稍后重试即可；配置通常没问题"
         return {"ok": False, "base": base, "model": model, "code": e.code,
                 "error": f"HTTP {e.code}：{detail}", "hint": hint}
     except urllib.error.URLError as e:
