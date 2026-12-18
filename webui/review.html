@@ -241,6 +241,18 @@ button.icon-only svg{margin:0}
 .sp-ft .primary{grid-column:1 / -1}
 .sp-hint{color:var(--ink3);font-size:11px;line-height:1.5;min-height:0}
 .sp-hint:empty{display:none}
+/* 当前样式设置作用域提示（仅附加轨编辑时出现，避免误改主轨） */
+.sp-scope{
+  display:flex;align-items:center;gap:6px;margin-bottom:8px;padding:5px 8px;
+  font-size:11.5px;line-height:1.4;color:var(--brand-d);background:var(--brand-soft);
+  border-radius:8px;
+}
+.sp-scope b{font-weight:600}
+.sp-scope button{
+  margin-left:auto;border:none;background:#fff;color:var(--brand-d);cursor:pointer;
+  font-size:11px;padding:2px 6px;border-radius:6px;flex-shrink:0;
+}
+.sp-scope button:hover{background:var(--brand);color:#fff}
 
 /* 控制条（设计：滑块 + 时间 + 圆角方块按钮 + 开关） */
 .ctrl{
@@ -663,6 +675,8 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
       </div>
       <div class="style-panel" id="stylePanel">
         <div class="tab-pane" data-pane="style">
+          <!-- 正在设置哪条轨的样式：主轨时隐藏，切到附加轨时显示 -->
+          <div class="sp-scope" id="spScope" style="display:none"></div>
           <!-- 隐藏兼容字段：边距 / 图层开关（设计图未展示，保留原有样式字段） -->
           <input type="number" id="stMargin" value="0" hidden>
           <input type="checkbox" id="stSrcOn" checked hidden>
@@ -690,13 +704,13 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
             <label title="白字压白背景时，把描边改成深色就能看清">描边色</label>
             <input type="color" id="stOutlineColor" value="#000000" title="描边颜色" style="width:34px">
           </div>
-          <div class="sp-row">
-            <span class="sp-lbl">原文</span>
-            <span class="sp-swatch"><input type="color" id="stSrcColor" value="#FFFFFF" title="原文颜色"></span>
+          <div class="sp-row" id="spRowSrc">
+            <span class="sp-lbl" id="spSrcLbl">原文</span>
+            <span class="sp-swatch"><input type="color" id="stSrcColor" value="#FFFFFF" title="文字颜色"></span>
             <input type="number" id="stSrcSize" min="0" max="200" value="0" class="sp-num" title="原文字号，0=跟随主字号">
-            <label class="sp-bold" title="原文加粗"><input type="checkbox" id="stSrcBold"><span>粗</span></label>
+            <label class="sp-bold" title="加粗"><input type="checkbox" id="stSrcBold"><span>粗</span></label>
           </div>
-          <div class="sp-row">
+          <div class="sp-row" id="spRowTrans">
             <span class="sp-lbl">译文</span>
             <span class="sp-swatch"><input type="color" id="stTransColor" value="#FFFFD7" title="译文颜色"></span>
             <input type="number" id="stTransSize" min="0" max="200" value="0" class="sp-num" title="译文字号，0=主字号的 82%">
@@ -886,7 +900,9 @@ function setEditTrack(id){
   S.editTrackId = t.id;
   S.cur = S.cues.length ? 0 : -1;
   S.dirty = !!t._dirty;
-  renderTrackBar();          // 里面会 renderCues() -> tlRender()
+  renderTrackBar();          // 轨道卡片高亮/编辑中徽标
+  renderCues();              // 字幕列表必须重建，否则切到附加轨后还显示旧轨内容
+  fillStyleForm();           // 样式面板跟随当前编辑轨（附加轨读写自己的样式字段）
   updateStat();
   $('#editTrackName').textContent = t.label || '字幕';
   syncOverlay();             // 主轨浮层按自己的时间轴定位，不受编辑轨切换影响
@@ -1334,8 +1350,20 @@ function addTrack(data){
 function removeTrack(id){
   const i = S.tracks.findIndex(t => t.id === id && !t.primary);
   if (i < 0) return;
+  const wasActive = S.editTrackId === id;
   S.tracks.splice(i, 1);
-  buildExtraOverlay(); renderTrackBar(); applyOverlayStyle(); syncOverlay();
+  if (wasActive){
+    // 删掉正在编辑的轨后回主轨，否则 editTrackId 指向不存在的轨
+    const p = S.tracks.find(t => t.primary) || S.tracks[0];
+    S.editTrackId = p ? p.id : '';
+    S.cur = S.cues.length ? 0 : -1;
+    S.dirty = !!(p && p._dirty);
+    const nm = $('#editTrackName'); if (nm) nm.textContent = p ? (p.label || '字幕') : '主字幕';
+    syncDirty();
+  }
+  buildExtraOverlay(); renderTrackBar(); fillStyleForm();
+  if (wasActive) renderCues();
+  applyOverlayStyle(); syncOverlay();
 }
 function buildExtraOverlay(){
   const root = $('#subOverlay');
@@ -1402,6 +1430,9 @@ function onTrackInput(e){
   else if (el.classList.contains('tb-offset')) t.offset = +el.value || 0;
   else if (el.classList.contains('tb-bold')) t.bold = el.checked;
   else return;
+  // 正在编辑这条轨时，右侧样式面板也要跟着变（两处控件是同一份数据）
+  if (t.id === S.editTrackId) fillStyleForm();
+  else syncTrackCard(t);
   applyOverlayStyle(); syncOverlay();
 }
 function onTrackClick(e){
@@ -1582,51 +1613,127 @@ const STYLE_IDS = ['stFont','stSize','stPos','stOffset','stMargin','stOutline','
 
 function fillStyleForm(){
   const st = S.style || DEFAULT_STYLE;
+  const t = activeTrack();
+  const ex = (t && !t.primary) ? t : null;
+  // 全局字段：对所有字幕轨都生效
   $('#stFont').value = st.font || '';
-  $('#stSize').value = st.font_size || 0;
-  $('#stPos').value = st.position || 'bottom';
   $('#stMargin').value = st.margin || 0;
-  $('#stOffset').value = st.offset || 0;
   $('#stOutline').value = st.outline != null ? st.outline : 2;
   $('#stOutlineColor').value = st.outline_color || '#000000';
   $('#stRenderHeight').value = st.render_max_height != null ? String(st.render_max_height) : '1920';
   $('#stCodec').value = st.render_codec || 'h264';
-  const src = st.layers.src, trans = st.layers.trans;
+  const src = (st.layers && st.layers.src) || {};
+  const trans = (st.layers && st.layers.trans) || {};
   $('#stSrcOn').checked = src.enabled !== false;
-  $('#stSrcColor').value = src.color || '#FFFFFF';
-  $('#stSrcSize').value = src.font_size || 0;
-  $('#stSrcBold').checked = !!src.bold;
   $('#stTransOn').checked = trans.enabled !== false;
   $('#stTransColor').value = trans.color || '#FFFFD7';
   $('#stTransSize').value = trans.font_size || 0;
   $('#stTransBold').checked = !!trans.bold;
+  if (ex){
+    // 附加轨：字号/位置/微调/颜色/粗读写这一轨自己的字段
+    $('#stSize').value = ex.font_size || 0;
+    $('#stSrcSize').value = ex.font_size || 0;
+    $('#stPos').value = ex.position || 'bottom';
+    $('#stOffset').value = ex.offset || 0;
+    $('#stSrcColor').value = ex.color || '#FFFFFF';
+    $('#stSrcBold').checked = !!ex.bold;
+  } else {
+    // 主轨：沿用 S.style + 原文/译文分层
+    $('#stSize').value = st.font_size || 0;
+    $('#stPos').value = st.position || 'bottom';
+    $('#stOffset').value = st.offset || 0;
+    $('#stSrcColor').value = src.color || '#FFFFFF';
+    $('#stSrcSize').value = src.font_size || 0;
+    $('#stSrcBold').checked = !!src.bold;
+  }
+  syncStyleScopeUI();
+}
+
+// 样式面板作用域提示：附加轨编辑时显示「正在设置：xx」，主轨时隐藏
+function syncStyleScopeUI(){
+  const t = activeTrack();
+  const ex = (t && !t.primary) ? t : null;
+  const sc = $('#spScope'), rowT = $('#spRowTrans'), lbl = $('#spSrcLbl');
+  if (sc){
+    if (ex){
+      sc.style.display = '';
+      sc.innerHTML = '样式作用于：<b>' + escapeHtml(ex.label || '附加轨') + '</b>'
+        + '<button type="button" id="spScopePrimary" title="切回主轨">设主轨</button>';
+      const btn = $('#spScopePrimary');
+      if (btn) btn.onclick = () => {
+        const p = S.tracks.find(x => x.primary);
+        if (p) setEditTrack(p.id);
+      };
+    } else {
+      sc.style.display = 'none';
+      sc.innerHTML = '';
+    }
+  }
+  if (lbl) lbl.textContent = ex ? '本轨' : '原文';
+  if (rowT) rowT.style.display = ex ? 'none' : '';
+  const sz = $('#stSize'), ss = $('#stSrcSize');
+  if (sz) sz.title = ex ? '本轨字号；填 0 = 跟随主字号' : '默认 30 号；填 0 = 按分辨率自动';
+  if (ss) ss.title = ex ? '本轨字号；填 0 = 跟随主字号' : '原文字号，0=跟随主字号';
+}
+
+// 把轨道上的单值样式写回轨道卡片里的控件（不重建列表，避免输入时失焦）
+function syncTrackCard(t, skipSel){
+  if (!t) return;
+  const row = document.querySelector(`#trackList .tb-row[data-id="${t.id}"]`);
+  if (!row) return;
+  const setVal = (sel, val) => {
+    if (skipSel && skipSel === sel) return;
+    const el = row.querySelector(sel);
+    if (el && String(el.value) !== String(val)) el.value = val;
+  };
+  setVal('.tb-pos', t.position || (S.style && S.style.position) || 'bottom');
+  if (t.primary) return;
+  setVal('.tb-color', t.color || '#FFFFFF');
+  setVal('.tb-size', t.font_size || 0);
+  setVal('.tb-offset', t.offset || 0);
+  const b = row.querySelector('.tb-bold');
+  if (b) b.checked = !!t.bold;
 }
 
 function collectStyle(){
-  const src = {enabled:$('#stSrcOn').checked, font_size:+$('#stSrcSize').value||0,
-               color:$('#stSrcColor').value, bold:$('#stSrcBold').checked};
-  const trans = {enabled:$('#stTransOn').checked, font_size:+$('#stTransSize').value||0,
-                 color:$('#stTransColor').value, bold:$('#stTransBold').checked};
-  return {
-    font: $('#stFont').value.trim() || 'Microsoft YaHei',
-    font_size: +$('#stSize').value || 0,
-    color: src.color,          // 顶层字段兼容旧版本
-    bold: src.bold,
-    outline: +$('#stOutline').value || 0,
-    outline_color: $('#stOutlineColor').value,
-    render_max_height: +$('#stRenderHeight').value || 0,
-    render_codec: $('#stCodec').value,
-    shadow: (S.style && S.style.shadow) || 1,
-    position: $('#stPos').value,
-    offset: +$('#stOffset').value || 0,
-    margin: +$('#stMargin').value || 0,
-    layers: {src, trans},
-    // 附加轨样式按文件名归档，下次打开同一批字幕自动恢复
-    track_styles: S.tracks.filter(t => !t.primary).map(t => ({
-      key:t.key, label:t.label, enabled:t.enabled, position:t.position,
-      offset:t.offset || 0, color:t.color, font_size:t.font_size, bold:t.bold,
-    })),
-  };
+  const base = S.style || DEFAULT_STYLE;
+  const st = JSON.parse(JSON.stringify(base));
+  st.layers = st.layers || {};
+  st.layers.src = st.layers.src || JSON.parse(JSON.stringify(DEFAULT_STYLE.layers.src));
+  st.layers.trans = st.layers.trans || JSON.parse(JSON.stringify(DEFAULT_STYLE.layers.trans));
+  // 全局字段：字体/描边/描边色/边距/合成参数对所有轨都生效
+  st.font = $('#stFont').value.trim() || 'Microsoft YaHei';
+  st.outline = +$('#stOutline').value || 0;
+  st.outline_color = $('#stOutlineColor').value;
+  st.margin = +$('#stMargin').value || 0;
+  st.render_max_height = +$('#stRenderHeight').value || 0;
+  st.render_codec = $('#stCodec').value;
+  st.shadow = (S.style && S.style.shadow) || 1;
+  const t = activeTrack();
+  const ex = (t && !t.primary) ? t : null;
+  if (!ex){
+    const src = {enabled:$('#stSrcOn').checked, font_size:+$('#stSrcSize').value||0,
+                 color:$('#stSrcColor').value, bold:$('#stSrcBold').checked};
+    const trans = {enabled:$('#stTransOn').checked, font_size:+$('#stTransSize').value||0,
+                   color:$('#stTransColor').value, bold:$('#stTransBold').checked};
+    st.layers = {src, trans};
+    st.font_size = +$('#stSize').value || 0;
+    st.position = $('#stPos').value;
+    st.offset = +$('#stOffset').value || 0;
+    st.color = src.color;      // 顶层字段兼容旧版本
+    st.bold = src.bold;
+  } else {
+    // 附加轨激活时，面板里的字号/位置/微调/颜色/粗属于这一轨（已直接写进 t.*），
+    // 不能回写主轨 S.style，否则主轨 layers/字号 会被附加轨的值覆盖。
+    st.layers.src.enabled = $('#stSrcOn').checked;
+    st.layers.trans.enabled = $('#stTransOn').checked;
+  }
+  // 附加轨样式按文件名归档，下次打开同一批字幕自动恢复
+  st.track_styles = S.tracks.filter(x => !x.primary).map(x => ({
+    key:x.key, label:x.label, enabled:x.enabled, position:x.position,
+    offset:x.offset || 0, color:x.color, font_size:x.font_size, bold:x.bold,
+  }));
+  return st;
 }
 
 // 把「主轨（可能双语）+ 各附加语种轨」展开成后端要的轨道清单。
@@ -1718,17 +1825,44 @@ function bindStyleUI(){
     } catch(e){ toast('添加失败：' + e, 'err'); }
   };
 
+  // 附加轨激活时，这些控件写附加轨自己的字段；其余（字体/描边/描边色）仍是全局
+  const TRACK_SCOPED_IDS = ['stSize','stPos','stOffset','stSrcColor','stSrcSize','stSrcBold'];
+  const writeTrackField = (t, id) => {
+    if (id === 'stSize' || id === 'stSrcSize'){
+      const el = $('#' + id);
+      const other = $(id === 'stSize' ? '#stSrcSize' : '#stSize');
+      const v = +el.value || 0;
+      t.font_size = v;
+      // 两个字号输入框在附加轨作用域下指向同一个字段，保持同步
+      if (other && other !== el) other.value = v;
+    } else if (id === 'stPos'){
+      t.position = $('#stPos').value;
+    } else if (id === 'stOffset'){
+      t.offset = +$('#stOffset').value || 0;
+    } else if (id === 'stSrcColor'){
+      t.color = $('#stSrcColor').value;
+    } else if (id === 'stSrcBold'){
+      t.bold = $('#stSrcBold').checked;
+    }
+  };
   STYLE_IDS.forEach(id => {
     const el = $('#'+id);
     if (!el) return;
     const onChange = () => {
-      S.style = collectStyle();
-      // 主轨的位置与全局「位置」控件是同一个值，两处改动要同步
-      if (id === 'stPos'){
-        const p = S.tracks.find(t => t.primary);
-        if (p) p.position = S.style.position;
-        const sel = document.querySelector('#trackList .tb-row[data-id="primary"] .tb-pos');
-        if (sel) sel.value = S.style.position;
+      const t = activeTrack();
+      const ex = (t && !t.primary) ? t : null;
+      if (ex && TRACK_SCOPED_IDS.indexOf(id) >= 0){
+        // 附加轨：只写这一轨，主轨 S.style 保持不动
+        writeTrackField(ex, id);
+        syncTrackCard(ex);
+      } else {
+        S.style = collectStyle();
+        // 主轨的位置与全局「位置」控件是同一个值，两处改动要同步
+        if (!ex && id === 'stPos'){
+          const p = S.tracks.find(x => x.primary);
+          if (p) p.position = S.style.position;
+          syncTrackCard(p);
+        }
       }
       applyOverlayStyle();
       syncOverlay();
@@ -2131,6 +2265,7 @@ function applySubtitle(data, opt){
   ['#cueSearch','#tlSearch'].forEach(sel => { if ($(sel)) $(sel).value = ''; });
   // 主轨与 S.cues 共用同一个数组，逐句编辑会同步反映到浮层/合成
   setPrimaryTrack(data);
+  fillStyleForm();             // 切回主轨作用域
   syncDirty();
   renderCues();
   // 若还没视频、且传入了视频信息，顺带载入（失败不阻断）
