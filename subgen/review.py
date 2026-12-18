@@ -36,7 +36,8 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
     "margin": 0,             # 0 = 自动（画面高度的 5%）
     # 烧录前把画面等比缩到不超过该高度；0=原尺寸。
-    # 4320×7680 等高分辨率超出 Pascal NVENC 能力，缩到 1920 才能走 GPU 编码。
+    # H.264 NVENC 单边上限 4096（NVIDIA 全系如此），8K 源要保 H.264 + GPU
+    # 就得缩到 ≤4096（1080×1920 / 2160×3840）；要原尺寸请选 hevc。
     "render_max_height": 1920,
     # 合成视频的编码格式：h264（兼容性最好）/ hevc（可原尺寸硬编 8K）
     "render_codec": "h264",
@@ -442,12 +443,28 @@ class ReviewApi:
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
-    def encoder_info(self, codec: str = "h264") -> Dict[str, Any]:
-        """合成前预判本次会用 GPU（NVENC）还是 CPU 编码，供界面提前提示。"""
+    def encoder_info(self, codec: str = "h264",
+                     max_height: Optional[int] = None) -> Dict[str, Any]:
+        """合成前预判本次会用 GPU（NVENC）还是 CPU 编码，供界面提前提示。
+
+        max_height: 界面选定的合成分辨率上限（0/None=原尺寸）。带上它和实际
+        视频尺寸才能判断「H.264 + 原尺寸」这类超出 NVENC 单边 4096 上限的情况，
+        否则只能看到编码器可用就误报 GPU。
+        """
         try:
-            from .audio import FFmpeg
+            from .audio import FFmpeg, fit_size
             ff = FFmpeg()
-            info = ff.plan_encoder(codec=codec or "h264")
+            w = h = 0
+            with _INIT_LOCK:
+                video = _INIT.get("videoPath", "")
+            if video and os.path.isfile(video):
+                try:
+                    w, h = ff.video_size(video)
+                except Exception:
+                    w = h = 0
+            out_w, out_h = fit_size(w, h, int(max_height or 0))
+            info = ff.plan_encoder(codec=codec or "h264",
+                                   width=out_w, height=out_h)
             return {"ok": True, **info}
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}

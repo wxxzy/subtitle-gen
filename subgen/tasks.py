@@ -629,9 +629,11 @@ def run_one(
         # 6) 烧录
         if opts.burn and is_video(src):
             rep.check_cancel()
-            # 提前说明用 GPU 加速还是 CPU 软编：CPU 明显更慢，先讲清楚省得以为卡死
+            # 提前说明用 GPU 加速还是 CPU 软编：CPU 明显更慢，先讲清楚省得以为卡死。
+            # 带上实际分辨率：H.264 + 8K 超 NVENC 单边上限 4096 时只能 CPU，别误报 GPU。
             try:
-                _plan = ff.plan_encoder()
+                _vw, _vh = ff.video_size(work_src)
+                _plan = ff.plan_encoder(width=_vw, height=_vh)
             except Exception:
                 _plan = {"encoder": "x264", "gpu": False}
             _burn_lbl = encoder_label(_plan.get("encoder", "")) or "CPU 软件编码"

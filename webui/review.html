@@ -724,11 +724,13 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
         <div class="tab-pane" data-pane="export" style="display:none">
           <div class="sp-row">
             <label title="烧录前等比缩小画面；字幕视觉大小不变">合成分辨率</label>
-            <select id="stRenderHeight" style="flex:1;width:auto" title="4320×7680 等超高分辨率超出 NVENC 能力，缩到 1920 才能走 GPU">
-              <option value="0">原尺寸（最慢）</option>
+            <select id="stRenderHeight" style="flex:1;width:auto" title="烧录前等比缩小画面；H.264 硬件编码单边上限 4096，选「原尺寸」超限会退回 CPU 软编（很慢）">
+              <option value="0">原尺寸（最慢，需 HEVC 才能 GPU）</option>
               <option value="1280">高 ≤1280</option>
               <option value="1920" selected>高 ≤1920（推荐）</option>
               <option value="2560">高 ≤2560</option>
+              <option value="3840">高 ≤3840（4K 竖屏，H.264 GPU 可用）</option>
+              <option value="4096">高 ≤4096（H.264 硬件编码上限）</option>
             </select>
           </div>
           <div class="sp-row">
@@ -738,7 +740,7 @@ button.danger:hover{background:var(--err-soft);border-color:#eeafb1}
               <option value="hevc">HEVC / H.265（可原尺寸）</option>
             </select>
           </div>
-          <div class="sp-hint">分辨率选「原尺寸」时建议编码选 HEVC；H.264 会先缩到 ≤1920 再烧录，字看起来一样大。</div>
+          <div class="sp-hint">要 GPU 又要 H.264：分辨率选 ≤3840（4K 竖屏）或 ≤4096（硬件上限）；选「原尺寸」时 8K 源会退回 CPU 软编（很慢），要保原尺寸请改选 HEVC。</div>
           <div class="sp-hint" id="stEncHint"></div>
           <div class="sp-ft">
             <button class="primary" id="stRender">按此样式合成视频</button>
@@ -996,26 +998,40 @@ async function refreshEncoderHint(force){
   if (!el) return;
   const codecEl = $('#stCodec');
   const codec = (codecEl && codecEl.value) || (S.style && S.style.render_codec) || 'h264';
-  if (force) delete encProbeCache[codec];
-  if (encProbeCache[codec] === undefined){
+  // 带上合成分辨率：H.264 硬件编码单边上限 4096，选「原尺寸」时 8K 源会超限只能走 CPU
+  const mhEl = $('#stRenderHeight');
+  const mh = +(mhEl && mhEl.value) || 0;
+  const key = codec + '|' + mh;
+  if (force) delete encProbeCache[key];
+  if (encProbeCache[key] === undefined){
     el.textContent = '正在检测编码方式…';
-    let enc = '';
+    let info = null;
     try {
       const api = window.pywebview && window.pywebview.api;
       if (api && typeof api.encoder_info === 'function'){
-        const r = await api.encoder_info(codec);
-        if (r && r.ok) enc = r.encoder || '';
+        const r = await api.encoder_info(codec, mh);
+        if (r && r.ok) info = r;
       }
     } catch(e){ /* 探测失败不阻塞界面 */ }
-    encProbeCache[codec] = enc;
+    encProbeCache[key] = info;
   }
-  const enc = encProbeCache[codec] || '';
+  const info = encProbeCache[key];
+  const enc = (info && info.encoder) || '';
   if (enc === 'nvenc'){
     el.innerHTML = '本次编码：<b style="color:var(--brand-d)">' + encoderLabel(enc)
       + '</b> · 使用显卡硬件加速，速度快。';
   } else if (enc){
-    el.innerHTML = '本次编码：<b style="color:var(--warn)">' + encoderLabel(enc)
-      + '</b> · 未检测到可用的 NVIDIA GPU 编码，将用 CPU 编码，耗时明显更长。';
+    if (info.reason === 'nvenc_max_resolution'){
+      const lim = info.limit || 4096;
+      const dim = (info.width && info.height) ? `（输出 ${info.width}×${info.height}）` : '';
+      el.innerHTML = '本次编码：<b style="color:var(--warn)">' + encoderLabel(enc)
+        + '</b> · 输出分辨率' + dim + '超过 H.264 硬件编码单边上限 ' + lim
+        + '，只能用 CPU 软编（很慢）。要 GPU：合成分辨率降到 ≤' + lim
+        + '（如 4K 竖屏），或编码格式改选 HEVC（可原尺寸硬编）。';
+    } else {
+      el.innerHTML = '本次编码：<b style="color:var(--warn)">' + encoderLabel(enc)
+        + '</b> · 未检测到可用的 NVIDIA GPU 编码，将用 CPU 编码，耗时明显更长。';
+    }
   } else {
     el.textContent = '';
   }
@@ -1922,7 +1938,7 @@ function bindStyleUI(){
       }
       applyOverlayStyle();
       syncOverlay();
-      if (id === 'stCodec') refreshEncoderHint();
+      if (id === 'stCodec' || id === 'stRenderHeight') refreshEncoderHint();
     };
     el.addEventListener('input', onChange);
     el.addEventListener('change', onChange);
@@ -2002,11 +2018,18 @@ function bindStyleUI(){
       try {
         const api = window.pywebview && window.pywebview.api;
         if (api && typeof api.encoder_info === 'function'){
-          const ei = await api.encoder_info(S.style.render_codec || 'h264');
+          const ei = await api.encoder_info(S.style.render_codec || 'h264',
+                                            +S.style.render_max_height || 0);
           if (ei && ei.ok && ei.encoder){
-            hint.textContent = (ei.encoder === 'nvenc')
-              ? '准备合成 · GPU 硬件编码（NVENC），速度快'
-              : '准备合成 · CPU 软件编码（' + ei.encoder + '，较慢），请耐心等待…';
+            if (ei.encoder === 'nvenc'){
+              hint.textContent = '准备合成 · GPU 硬件编码（NVENC），速度快';
+            } else if (ei.reason === 'nvenc_max_resolution'){
+              hint.textContent = '准备合成 · CPU 软件编码（' + ei.encoder
+                + '，很慢）：当前分辨率超出 H.264 硬件上限 ' + (ei.limit || 4096)
+                + '，建议改选 HEVC 或把合成分辨率降到 ≤' + (ei.limit || 4096);
+            } else {
+              hint.textContent = '准备合成 · CPU 软件编码（' + ei.encoder + '，较慢），请耐心等待…';
+            }
           }
         }
       } catch(e){ /* 预判失败不影响合成 */ }

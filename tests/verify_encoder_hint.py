@@ -2,11 +2,16 @@
 
 覆盖：
   - encoder_label：nvenc / x264 / x265 的中文标签（GPU 快、CPU 慢）
-  - FFmpeg.plan_encoder：auto 下按 NVENC 可用性预判 GPU/CPU，强制 x264 走 CPU，hevc 对应 hevc_nvenc / x265
-  - ReviewApi.encoder_info：合成前预判接口
-  - burn 带 progress_cb：首个及后续回调都带 encoder 与阶段（仅 CPU=「CPU 编码」，NVENC=「烧录编码」）
+  - FFmpeg.plan_encoder：auto 下按 NVENC 可用性预判 GPU/CPU，强制 x264 走 CPU，hevc 对应 hevc_nvenc / x265；
+    并按输出分辨率判断硬件单边上限（H.264 4096 / HEVC 8192，超限 auto 回退 CPU 且带 reason）
+  - fit_size：按 max_height 等比缩放（4320×7680 → 2160×3840 / 2304×4096）
+  - ReviewApi.encoder_info：合成前预判接口（带 max_height 时能识别「原尺寸 + H.264 超限」）
+  - burn 带 progress_cb：首个及后续回调都带 encoder 与阶段（仅 CPU=「CPU 编码」，NVENC=「烧录编码」）；
+    超 4096 原尺寸 auto 直接走 CPU（阶段「CPU 编码」不是「回退」），强制 nvenc 明确报错；
+    缩到 ≤3840 后回到 GPU；HEVC 源走 NVDEC 硬解 + NVENC 可正常烧录
   - ReviewApi.render_video 返回值含 elapsed
-  - 前端（Edge headless）：合成面板显示当前编码方式；合成中/完成后都明确标出 CPU 或 GPU
+  - 前端（Edge headless）：合成面板显示当前编码方式；超限时提示 4096/HEVC；
+    分辨率下拉含 3840 / 4096 档位；合成中/完成后都明确标出 CPU 或 GPU
 """
 
 from __future__ import annotations
@@ -55,9 +60,9 @@ def test_encoder_label():
 
 
 def test_plan_encoder():
-    banner("[2] plan_encoder · 预判 GPU / CPU")
+    banner("[2] plan_encoder · 预判 GPU / CPU（含分辨率上限）")
     import subgen.audio as audio_mod
-    from subgen.audio import FFmpeg
+    from subgen.audio import FFmpeg, fit_size
     ff = FFmpeg()
     orig = audio_mod._nvenc_available
     try:
@@ -69,6 +74,36 @@ def test_plan_encoder():
             p.get("encoder") == "nvenc" and p.get("codec") == "hevc", str(p))
         p = ff.plan_encoder("h264", encoder="x264")
         chk("强制 x264 -> CPU", p.get("encoder") == "x264" and p.get("gpu") is False, str(p))
+
+        # 分辨率判断：H.264 单边上限 4096（NVIDIA 全系 GPU 一样），HEVC 8192
+        p = ff.plan_encoder("h264", width=4096, height=4096)
+        chk("H.264 4096×4096 边界仍走 GPU",
+            p.get("encoder") == "nvenc" and p.get("reason") == "", str(p))
+        p = ff.plan_encoder("h264", width=4320, height=7680)
+        chk("H.264 4320×7680 超限 -> CPU 且带原因/上限",
+            p.get("encoder") == "x264" and p.get("gpu") is False
+            and p.get("reason") == "nvenc_max_resolution"
+            and p.get("limit") == 4096, str(p))
+        p = ff.plan_encoder("h264", width=4098, height=2304)
+        chk("H.264 单边 4098 即超限 -> CPU",
+            p.get("encoder") == "x264" and p.get("reason") == "nvenc_max_resolution", str(p))
+        p = ff.plan_encoder("h264", width=2160, height=3840)
+        chk("H.264 2160×3840（≤4096）-> GPU",
+            p.get("encoder") == "nvenc" and p.get("reason") == "", str(p))
+        p = ff.plan_encoder("hevc", width=4320, height=7680)
+        chk("HEVC 4320×7680 原尺寸 -> GPU（上限 8192）",
+            p.get("encoder") == "nvenc" and p.get("limit") == 8192
+            and p.get("reason") == "", str(p))
+        p = ff.plan_encoder("h264", width=4320, height=7680, encoder="nvenc")
+        chk("强制 nvenc 超限：仍报 nvenc 并标原因（burn 会报错）",
+            p.get("encoder") == "nvenc"
+            and p.get("reason") == "nvenc_max_resolution", str(p))
+
+        chk("fit_size 原尺寸（0）不变", fit_size(4320, 7680, 0) == (4320, 7680))
+        chk("fit_size ≤3840 -> 2160×3840", fit_size(4320, 7680, 3840) == (2160, 3840),
+            str(fit_size(4320, 7680, 3840)))
+        chk("fit_size ≤4096 -> 2304×4096", fit_size(4320, 7680, 4096) == (2304, 4096),
+            str(fit_size(4320, 7680, 4096)))
 
         audio_mod._nvenc_available = lambda _f, _c="h264_nvenc": False
         p = ff.plan_encoder("h264")
@@ -87,6 +122,12 @@ def test_encoder_info():
     from subgen import review as rv
     api = rv.ReviewApi()
     orig = audio_mod._nvenc_available
+    orig_init = dict(rv._INIT)
+    orig_vs = audio_mod.FFmpeg.video_size
+    tmp = tempfile.mkdtemp(prefix="subgen_encinfo_")
+    fake_video = os.path.join(tmp, "big.mp4")
+    with open(fake_video, "wb") as f:
+        f.write(b"x")
     try:
         audio_mod._nvenc_available = lambda _f, _c="h264_nvenc": True
         r = api.encoder_info("h264")
@@ -98,8 +139,41 @@ def test_encoder_info():
             r.get("ok") is True and r.get("encoder") == "x264" and r.get("gpu") is False, str(r))
         r = api.encoder_info("hevc")
         chk("hevc 预判为 x265", r.get("ok") is True and r.get("encoder") == "x265", str(r))
+
+        # 带真实分辨率：4320×7680 源 + H.264 + 原尺寸 → 必须预告 CPU 并说明原因
+        audio_mod._nvenc_available = lambda _f, _c="h264_nvenc": True
+        audio_mod.FFmpeg.video_size = lambda self, _p: (4320, 7680)
+        with rv._INIT_LOCK:
+            rv._INIT["videoPath"] = fake_video
+        r = api.encoder_info("h264", 0)
+        chk("4320×7680 原尺寸 + H.264 -> CPU 且带 reason/limit",
+            r.get("ok") is True and r.get("encoder") == "x264"
+            and r.get("reason") == "nvenc_max_resolution"
+            and r.get("limit") == 4096
+            and (r.get("width"), r.get("height")) == (4320, 7680), str(r))
+        r = api.encoder_info("h264", 3840)
+        chk("4320×7680 + H.264 + ≤3840 -> GPU（输出 2160×3840）",
+            r.get("ok") is True and r.get("encoder") == "nvenc"
+            and (r.get("width"), r.get("height")) == (2160, 3840), str(r))
+        r = api.encoder_info("h264", 4096)
+        chk("4320×7680 + H.264 + ≤4096 -> GPU（输出 2304×4096）",
+            r.get("ok") is True and r.get("encoder") == "nvenc"
+            and (r.get("width"), r.get("height")) == (2304, 4096), str(r))
+        r = api.encoder_info("hevc", 0)
+        chk("4320×7680 原尺寸 + HEVC -> GPU",
+            r.get("ok") is True and r.get("encoder") == "nvenc"
+            and r.get("reason") == "", str(r))
     finally:
         audio_mod._nvenc_available = orig
+        audio_mod.FFmpeg.video_size = orig_vs
+        with rv._INIT_LOCK:
+            rv._INIT.clear()
+            rv._INIT.update(orig_init)
+        try:
+            os.remove(fake_video)
+            os.rmdir(tmp)
+        except OSError:
+            pass
 
 
 def test_burn_stage():
@@ -148,6 +222,65 @@ def test_burn_stage():
             f2 = ev2[0] if ev2 else {}
             chk("NVENC 可用时首个回调走 GPU",
                 f2.get("encoder") == "nvenc" and "烧录" in (f2.get("stage") or ""), str(f2))
+
+        # NVDEC 硬解探测：返回布尔值，不抛异常
+        hw = audio_mod._hwdec_available(ff.ffmpeg, "hevc_cuvid")
+        chk("NVDEC hevc_cuvid 探测返回布尔", isinstance(hw, bool), repr(hw))
+
+        # HEVC 源 + GPU（走 NVDEC 硬解；硬解不可用自动回退软解）
+        if audio_mod._nvenc_available(ff.ffmpeg, "h264_nvenc"):
+            hevc_src = os.path.join(d, "src_hevc.mp4")
+            g2 = subprocess.run(
+                [ff.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                 "-f", "lavfi", "-i", "color=c=navy:s=320x180:d=1",
+                 "-pix_fmt", "yuv420p", "-c:v", "libx265", hevc_src],
+                capture_output=True, text=True, timeout=120)
+            if g2.returncode == 0 and os.path.isfile(hevc_src):
+                out_h = os.path.join(d, "out_hevc_src.mp4")
+                ff.burn(hevc_src, ass, out_h, encoder="auto", codec="h264",
+                        progress_cb=lambda info: None)
+                chk("HEVC 源 + NVENC 烧录成功（硬解/软解均可）",
+                    ff.last_encoder == "nvenc" and os.path.isfile(out_h)
+                    and os.path.getsize(out_h) > 500,
+                    f"enc={ff.last_encoder}")
+
+        # 超 H.264 NVENC 单边上限 4096：auto 直接走 CPU（不先跑注定失败的 NVENC）
+        orig_vs = ff.video_size
+        try:
+            ff.video_size = lambda _p: (4320, 7680)
+            ev3 = []
+            out3 = os.path.join(d, "out_big.mp4")
+            ff.burn(video, ass, out3, encoder="auto", codec="h264", max_height=0,
+                    progress_cb=lambda info: ev3.append(dict(info)))
+            first3 = ev3[0] if ev3 else {}
+            chk("4320×7680 原尺寸 + H.264：auto 直接 CPU（阶段是「CPU 编码」不是「回退」）",
+                ff.last_encoder == "x264"
+                and "CPU" in (first3.get("stage") or "")
+                and "回退" not in (first3.get("stage") or ""), str(first3))
+            chk("4320×7680 原尺寸：out_size 如实记录",
+                tuple(ff.out_size) == (4320, 7680), str(ff.out_size))
+
+            err = ""
+            try:
+                ff.burn(video, ass, os.path.join(d, "out_big2.mp4"),
+                        encoder="nvenc", codec="h264", max_height=0)
+            except RuntimeError as ex:
+                err = str(ex)
+            chk("强制 nvenc + 超 4096 明确报错（提到 4096 与 HEVC）",
+                "4096" in err and "HEVC" in err, err)
+
+            if audio_mod._nvenc_available(ff.ffmpeg, "h264_nvenc"):
+                ev4 = []
+                out4 = os.path.join(d, "out_big3.mp4")
+                ff.burn(video, ass, out4, encoder="auto", codec="h264",
+                        max_height=3840, progress_cb=lambda info: ev4.append(dict(info)))
+                chk("缩到 ≤3840 后回到 GPU（NVENC）",
+                    ff.last_encoder == "nvenc" and ev4
+                    and ev4[0].get("encoder") == "nvenc", str(ev4[0] if ev4 else None))
+                chk("缩到 ≤3840 后 out_size 为 2160×3840",
+                    tuple(ff.out_size) == (2160, 3840), str(ff.out_size))
+        finally:
+            ff.video_size = orig_vs
 
 
 def test_render_returns_elapsed():
@@ -239,7 +372,8 @@ window.pywebview = { api: {
   get_waveform: async () => ({ok:false}),
   pick_subtitle: async () => null,
   reveal_strict: async () => ({ok:true}),
-  encoder_info: async (codec) => ({ok:true, encoder:'__ENC__', gpu:__GPU__, codec:codec||'h264'}),
+  encoder_info: async (codec, mh) => ({ok:true, encoder:'__ENC__', gpu:__GPU__, codec:codec||'h264',
+                                        reason:__REASON__, limit:__LIMIT__, width:4320, height:7680}),
   render_progress: async () => window.__prog,
   render_video: async (s, cues, out_path, tracks) => {
     window.__prog = {running:true, stage:'烧录编码', percent:42, elapsed:3,
@@ -263,6 +397,7 @@ setTimeout(async () => {
     await new Promise(r => setTimeout(r, 250));
     const eh = document.getElementById('stEncHint');
     R.tabHint = eh ? eh.textContent : '';
+    R.heightOpts = Array.from(document.querySelectorAll('#stRenderHeight option')).map(o => o.value);
     document.getElementById('stRender').click();
     await new Promise(r => setTimeout(r, 700));
     R.duringHint = document.getElementById('stHint').textContent;
@@ -281,11 +416,13 @@ setTimeout(async () => {
 """
 
 
-def frontend_case(enc, gpu):
+def frontend_case(enc, gpu, reason="", limit=0):
     html = open(os.path.join(APP, "webui", "review.html"), encoding="utf-8").read()
     page = os.path.join(APP, "out", f"_encoder_hint_{enc}.html")
     os.makedirs(os.path.dirname(page), exist_ok=True)
-    mock = MOCK.replace("__ENC__", enc).replace("__GPU__", "true" if gpu else "false")
+    mock = (MOCK.replace("__ENC__", enc).replace("__GPU__", "true" if gpu else "false")
+                .replace("__REASON__", json.dumps(reason or ""))
+                .replace("__LIMIT__", str(int(limit or 0))))
     with open(page, "w", encoding="utf-8") as f:
         f.write(html.replace("</head>", FRONT_HOOK + "</head>")
                     .replace("</body>", mock + CHECKS + "</body>"))
@@ -319,6 +456,9 @@ def test_frontend():
         during = d.get("duringHint") or ""
         done = d.get("doneHint") or ""
         toast = d.get("toast") or ""
+        opts = d.get("heightOpts") or []
+        chk("[选项] 合成分辨率含 3840 与 4096 档",
+            "3840" in opts and "4096" in opts and "0" in opts, str(opts))
         if gpu:
             chk("[GPU] 合成面板显示 GPU 硬件编码",
                 "GPU" in tab_hint and "NVENC" in tab_hint and "CPU" not in tab_hint, tab_hint)
@@ -338,6 +478,20 @@ def test_frontend():
                 "CPU" in done and "x264" in done and ".styled.mp4" in done
                 and "12.3" in done and "耗时" in done, done)
             chk("[CPU] 完成提示 toast 标明 CPU", "CPU" in toast, toast)
+
+    # 超 H.264 单边上限 4096：面板提示要说清楚原因和出路（降分辨率 / 改 HEVC）
+    d, err = frontend_case("x264", False, reason="nvenc_max_resolution", limit=4096)
+    if d is None:
+        chk("[超限] 前端返回结果", False, err)
+    else:
+        errs = [e for e in (d.get("errors") or []) if "ResizeObserver" not in e]
+        chk("[超限] 无运行时异常", not errs, str(errs[:3]))
+        tab_hint = d.get("tabHint") or ""
+        chk("[超限] 面板提示含 4096 / HEVC / CPU / x264",
+            "4096" in tab_hint and "HEVC" in tab_hint and "CPU" in tab_hint
+            and "x264" in tab_hint, tab_hint)
+        chk("[超限] 面板提示给出降分辨率出路（≤4096）",
+            "≤4096" in tab_hint, tab_hint)
 
 
 if __name__ == "__main__":

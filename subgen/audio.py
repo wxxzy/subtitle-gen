@@ -120,17 +120,39 @@ def _which(name: str) -> Optional[str]:
     return None
 
 
+# NVENC 硬件编码的单边分辨率上限（实测 + NVIDIA NVENC 能力表）：
+# H.264 全系 GPU（Kepler→Blackwell）都是 4096×4096，换显卡也一样；
+# HEVC 可到 8192×8192。超过上限报 "No capable devices found"。
+H264_NVENC_MAX = 4096
+HEVC_NVENC_MAX = 8192
+
 # NVENC 可用性按 ffmpeg 路径缓存（探测一次要编码 3 帧小图，别反复做）。
 # 只在本进程内有效：GPU/驱动状态变了重开程序即可重新探测。
 _NVENC_CACHE: dict = {}
+# NVDEC 硬件解码器（hevc_cuvid / h264_cuvid）可用性缓存，同上。
+_CUVID_CACHE: dict = {}
+
+
+def fit_size(width: int, height: int, max_height: int = 0) -> Tuple[int, int]:
+    """烧录前按 max_height 等比缩放，返回偶数宽高（max_height=0 原样返回）。
+
+    抽出来给 burn 和 plan_encoder / encoder_info 共用，
+    保证界面预判的输出尺寸与实际编码尺寸一致。
+    """
+    if max_height and max_height > 0 and height > max_height:
+        th = max(2, int(max_height) // 2 * 2)
+        tw = max(2, int(round(width * th / float(height))) // 2 * 2)
+        return tw, th
+    return width, height
 
 
 def _nvenc_available(ffmpeg: str, codec: str = "h264_nvenc") -> bool:
     """机器上有没有可用的指定 NVENC 编码器（h264_nvenc / hevc_nvenc）。
 
-    必须按编码器分别探测：本机 GTX 1080 Ti 的 H.264 NVENC 上限是
-    4096×4096（4320×7680 报 No capable devices found），但 HEVC NVENC
-    能编到 8192×8192。只探测一种会把另一种的能力误判掉。
+    必须按编码器分别探测：H.264 NVENC 单边上限 4096（实测 4098×2304 就报
+    No capable devices found），HEVC NVENC 能编到 8192。只探测一种会把
+    另一种的能力误判掉。注意这里只说明「编码器能用」，实际分辨率是否超限
+    要由 burn / plan_encoder 按 H264_NVENC_MAX / HEVC_NVENC_MAX 判断。
 
     烧录字幕优先用 NVENC 的原因：x264/libx265 CPU 编码按逻辑核数开帧线程，
     高分/长片成倍增长，容易把系统内存瞬间顶满；NVENC 实测更快且省内存。
@@ -162,6 +184,65 @@ def _nvenc_available(ffmpeg: str, codec: str = "h264_nvenc") -> bool:
     return ok
 
 
+def _hwdec_available(ffmpeg: str, decoder: str = "hevc_cuvid") -> bool:
+    """NVDEC 硬件解码器（hevc_cuvid / h264_cuvid）是否可用，按 ffmpeg 路径缓存。
+
+    8K HEVC 用 CPU 软解只有 ~18fps，是整条 GPU 烧录链路的瓶颈；换 NVDEC
+    硬解后（实测 4320×7680 源）1080×1920 烧录从 0.47x 提到 1.17x。
+    探测方式：用 lavfi 生成 5 帧 256×256 码流，再用目标解码器解回来。
+    """
+    key = (ffmpeg, decoder)
+    if key in _CUVID_CACHE:
+        return _CUVID_CACHE[key]
+    ok = False
+    d = tempfile.mkdtemp(prefix="subgen_cuvid_")
+    try:
+        if decoder == "hevc_cuvid":
+            encs, ext = ("hevc_nvenc", "libx265"), ".hevc"
+        elif decoder == "h264_cuvid":
+            encs, ext = ("h264_nvenc", "libx264"), ".h264"
+        else:
+            encs, ext = (), ""
+        src = os.path.join(d, "probe" + ext)
+        made = False
+        for enc in encs:
+            try:
+                r = subprocess.run(
+                    [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+                     "-f", "lavfi", "-i", "nullsrc=s=256x256:r=30",
+                     "-frames:v", "5", "-pix_fmt", "yuv420p",
+                     "-c:v", enc, src],
+                    capture_output=True, timeout=60,
+                )
+            except Exception:
+                continue
+            if r.returncode == 0 and os.path.isfile(src) and os.path.getsize(src) > 0:
+                made = True
+                break
+        if made:
+            try:
+                r = subprocess.run(
+                    [ffmpeg, "-hide_banner", "-loglevel", "error",
+                     "-c:v", decoder, "-i", src, "-frames:v", "5",
+                     "-f", "null", "-"],
+                    capture_output=True, timeout=60,
+                )
+                ok = r.returncode == 0
+            except Exception:
+                ok = False
+    except Exception:
+        ok = False
+    finally:
+        try:
+            for fn in os.listdir(d):
+                os.remove(os.path.join(d, fn))
+            os.rmdir(d)
+        except OSError:
+            pass
+    _CUVID_CACHE[key] = ok
+    return ok
+
+
 def encoder_label(tag: str) -> str:
     """把编码器标记翻成用户看得懂的文字：GPU 硬件编码快，CPU 软件编码慢。"""
     t = (tag or "").lower()
@@ -189,20 +270,34 @@ class FFmpeg:
         # 最近一次 burn 的输出尺寸（烧录前可能等比降分辨率）
         self.out_size = (0, 0)
 
-    def plan_encoder(self, codec: str = "h264", encoder: str = "auto") -> dict:
+    def plan_encoder(self, codec: str = "h264", encoder: str = "auto",
+                     width: int = 0, height: int = 0) -> dict:
         """合成前预判会走 GPU（NVENC）还是 CPU（x264/x265），供界面/日志提前提示。
 
-        返回 {"encoder": "nvenc"|"x264"|"x265", "gpu": bool, "codec": codec}。
+        width/height: 烧录后的输出尺寸（已按 max_height 缩放过）；0=未知，不做分辨率判断。
         NVENC 探测结果按 ffmpeg 路径缓存，重复调用几乎零开销。
+
+        返回 {"encoder": "nvenc"|"x264"|"x265", "gpu": bool, "codec": codec,
+              "reason": ""|"nvenc_max_resolution", "limit": int, "width": int, "height": int}
+        输出尺寸超过硬件单边上限（H.264 4096 / HEVC 8192）时 auto 只能走 CPU，
+        reason 带出原因给界面提示「降分辨率或改 HEVC」。
         """
         codec = (codec or "h264").lower()
         if codec not in ("h264", "hevc"):
             codec = "h264"
         nv_name = "h264_nvenc" if codec == "h264" else "hevc_nvenc"
         cpu_tag = "x264" if codec == "h264" else "x265"
+        limit = H264_NVENC_MAX if codec == "h264" else HEVC_NVENC_MAX
+        w, h = int(width or 0), int(height or 0)
+        over = max(w, h) > limit
+        out = {"codec": codec, "reason": "", "limit": limit, "width": w, "height": h}
         if encoder in ("auto", "nvenc") and _nvenc_available(self.ffmpeg, nv_name):
-            return {"encoder": "nvenc", "gpu": True, "codec": codec}
-        return {"encoder": cpu_tag, "gpu": False, "codec": codec}
+            if over and encoder == "auto":
+                return {**out, "encoder": cpu_tag, "gpu": False,
+                        "reason": "nvenc_max_resolution"}
+            return {**out, "encoder": "nvenc", "gpu": True,
+                    "reason": "nvenc_max_resolution" if over else ""}
+        return {**out, "encoder": cpu_tag, "gpu": False}
 
     # ------------------------------------------------------------ probe
 
@@ -271,6 +366,17 @@ class FFmpeg:
                     return int(w), int(h)
         return 1920, 1080
 
+    def video_codec(self, path: str) -> str:
+        """返回首个视频流的编码名（hevc / h264 / ...），取不到时给空串。"""
+        try:
+            info = self.probe(path)
+            for s in info.get("streams", []):
+                if s.get("codec_type") == "video":
+                    return str(s.get("codec_name") or "").lower()
+        except Exception:
+            pass
+        return ""
+
     # ------------------------------------------------------------ extract
 
     def extract_audio(
@@ -317,24 +423,29 @@ class FFmpeg:
         """把字幕烧进画面（硬字幕）。
 
         max_height: 烧录前把画面等比缩到不超过该高度（0=原尺寸）。
-            4320×7680 这类超高分辨率会超出 Pascal NVENC 的编码能力，
-            NVENC 直接报 "No capable devices found"，只能回退 x264 全片软编，
-            46 秒视频实测要 12 分钟。先缩到 1080×1920 再烧，NVENC 可用，
-            且 ASS 按 PlayRes 等比缩放，字幕的视觉大小不变。
+            4320×7680 这类超高分辨率会超出 H.264 NVENC 的单边 4096 上限
+            （NVIDIA 全系 GPU 的硬件限制，换卡也一样），NVENC 报
+            "No capable devices found"，只能回退 x264 全片软编（60 秒 8K
+            实测 ~30 分钟）。先缩到 ≤4096（如 1080×1920 / 2160×3840）再烧，
+            NVENC 可用，且 ASS 按 PlayRes 等比缩放，字幕的视觉大小不变。
 
         ASS/SSA 自带样式表，直接用它的样式烧录（不做 force_style 覆盖），
         这样预览里调的字体/颜色/位置就是最终视频里的效果。
         普通 SRT 没有样式信息，仍走原来的 FontName + FontSize 兜底。
 
         codec: "h264"（默认）或 "hevc"。
-            H.264 NVENC 单维上限 4096，4320×7680 必须配合 max_height 降采样；
+            H.264 NVENC 单边上限 4096（全系 NVIDIA GPU 一样），超出时
+            auto 模式直接走 CPU（不再先跑一次注定失败的 NVENC）；
             HEVC NVENC 上限 8192，可原尺寸硬编，但播放器兼容性略差。
             CPU 回退分别是 libx264 / libx265。
 
         encoder:
           "auto"  优先 NVENC（GPU 编码，快且省内存），失败自动回退 CPU
-          "nvenc" 强制 NVENC，失败报错
+          "nvenc" 强制 NVENC，失败（含分辨率超限）报错
           "x264"  强制 CPU 编码（保留旧参数名，hevc 时实际用 libx265）
+
+        GPU 尝试会先试 NVDEC 硬件解码（源是 HEVC/H.264 且解码器可用时）：
+        8K 源 CPU 软解只有 ~18fps，是 GPU 链路的瓶颈；硬解失败自动换回软解再试。
 
         为什么默认 auto：x264 按逻辑核数开帧线程 + medium 的 lookahead，
         1080p60s 实测峰值内存 ~1GB，高分/长片成倍增长——在开着浏览器和 IDE
@@ -355,17 +466,10 @@ class FFmpeg:
         # 会把字号/边距按 PlayRes->实际帧大小等比缩放，所以视觉大小不变；
         # 若反过来 subtitles -> scale，先按原始分辨率渲染再缩，文字会被压小。
         w, h = self.video_size(video)
-        if max_height and max_height > 0 and h > max_height:
-            th = max(2, int(max_height) // 2 * 2)
-            tw = max(2, int(round(w * th / float(h))) // 2 * 2)
+        tw, th = fit_size(w, h, max_height)
+        if (tw, th) != (w, h):
             vf = f"scale={tw}:{th},{vf}"
-            self.out_size = (tw, th)
-        else:
-            self.out_size = (w, h)
-
-        base = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
-                "-i", video, "-vf", vf, "-c:a", "copy"]
-        head = base[:4]   # ffmpeg + 全局参数，供进度版本前置 -progress
+        self.out_size = (tw, th)
 
         codec = (codec or "h264").lower()
         if codec not in ("h264", "hevc"):
@@ -373,32 +477,53 @@ class FFmpeg:
         nv_name = "h264_nvenc" if codec == "h264" else "hevc_nvenc"
         cpu_name = "libx264" if codec == "h264" else "libx265"
         cpu_tag = "x264" if codec == "h264" else "x265"
+        nv_limit = H264_NVENC_MAX if codec == "h264" else HEVC_NVENC_MAX
+        over_limit = max(tw, th) > nv_limit
 
-        # (编码参数, 界面展示用的标签)
+        # NVDEC 硬解前缀：只加在 GPU 尝试上（CPU 软编的瓶颈是编码器，不靠解码提速）
+        hw_prefix = None
+        dec = {"hevc": "hevc_cuvid", "h264": "h264_cuvid"}.get(self.video_codec(video))
+        if dec and _hwdec_available(self.ffmpeg, dec):
+            hw_prefix = ["-c:v", dec]
+
+        # CQ23 约对应 CRF20 的体积/观感（NVENC 同码率略逊，
+        # 但烧字幕场景肉眼无差）
+        nvenc_args = ["-c:v", nv_name, "-preset", "p4",
+                      "-rc", "vbr", "-cq", "23", "-b:v", "0"]
+
+        # (输入前缀, 编码参数, 界面展示用的标签)
         attempts: list = []
         if encoder in ("auto", "nvenc") and _nvenc_available(self.ffmpeg, nv_name):
-            # CQ23 约对应 CRF20 的体积/观感（NVENC 同码率略逊，
-            # 但烧字幕场景肉眼无差）
-            attempts.append((
-                ["-c:v", nv_name, "-preset", "p4",
-                 "-rc", "vbr", "-cq", "23", "-b:v", "0"], "nvenc"))
+            if over_limit and encoder == "nvenc":
+                raise RuntimeError(
+                    f"NVENC 无法编码 {tw}×{th} 的 {codec.upper()}：硬件单边上限 "
+                    f"{nv_limit}（H.264 全系 NVIDIA GPU 都是 4096）。"
+                    f"请改用 HEVC（可原尺寸硬编）或把合成分辨率降到 ≤{nv_limit}。")
+            # auto 超限：直接跳过 NVENC，别先跑一次注定失败的尝试再回退
+            if not over_limit:
+                if hw_prefix:
+                    attempts.append((hw_prefix, nvenc_args, "nvenc"))
+                attempts.append(([], nvenc_args, "nvenc"))
         if encoder in ("auto", "x264"):
             threads = max(2, min(8, os.cpu_count() or 8))
             attempts.append((
-                ["-threads", str(threads), "-c:v", cpu_name,
-                 "-preset", "medium", "-crf", "20"], cpu_tag))
+                [], ["-threads", str(threads), "-c:v", cpu_name,
+                     "-preset", "medium", "-crf", "20"], cpu_tag))
         if not attempts:
             raise RuntimeError("烧录失败：NVENC 不可用且未配置 CPU 回退")
 
+        ghead = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y"]
+        in_tail = ["-i", video, "-vf", vf, "-c:a", "copy"]
+
         last_err = ""
-        has_nv = any(t == "nvenc" for _, t in attempts)
-        for enc_args, tag in attempts:
+        has_nv = any(t == "nvenc" for _, _, t in attempts)
+        for inp, enc_args, tag in attempts:
             # 阶段名：NVENC=烧录编码；仅 CPU 方案=CPU 编码；NVENC 失败后回退=CPU 回退
             cur_stage = (("CPU 回退" if has_nv else "CPU 编码")
                          if tag in ("x264", "x265") else "烧录编码")
-            cmd = base + enc_args + [out]
             if progress_cb is None:
                 # 无观测需求时保持原来的 run 路径，行为/输出完全不变
+                cmd = ghead + inp + in_tail + enc_args + [out]
                 r = subprocess.run(cmd, capture_output=True, text=True,
                                    encoding="utf-8", errors="replace")
                 if r.returncode == 0:
@@ -410,8 +535,8 @@ class FFmpeg:
 
             # 带进度：-progress 写 stdout（机器可读），-nostats 关掉 stderr 统计。
             # 只多一路观测，编码参数与产物不变。
-            pcmd = (head + ["-progress", "pipe:1", "-nostats"]
-                    + base[len(head):] + enc_args + [out])
+            pcmd = (ghead + ["-progress", "pipe:1", "-nostats"]
+                    + inp + in_tail + enc_args + [out])
             duration = 0.0
             try:
                 duration = float(self.duration(video) or 0)
