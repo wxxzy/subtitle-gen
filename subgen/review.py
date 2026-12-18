@@ -609,6 +609,15 @@ class ReviewApi:
 
 # ---------------------------------------------------------------- 对话框
 
+def _dialog_type(kind: str) -> int:
+    """对话框类型常量：优先 pywebview 新 API（FileDialog.*），旧版本回退。"""
+    import webview
+    fd = getattr(webview, "FileDialog", None)
+    if fd is not None and hasattr(fd, kind):
+        return int(getattr(fd, kind))
+    return int(getattr(webview, kind + "_DIALOG"))
+
+
 def _pick_file(*file_types: str) -> str:
     """打开文件选择对话框。取窗口引用时容错，避免工作台被孤立。"""
     try:
@@ -616,7 +625,7 @@ def _pick_file(*file_types: str) -> str:
         w = _window()
         if w is None:
             return ""
-        r = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+        r = w.create_file_dialog(_dialog_type("OPEN"), allow_multiple=False,
                                  file_types=file_types)
         if not r:
             return ""
@@ -632,7 +641,7 @@ def _pick_file_multi(*file_types: str) -> List[str]:
         w = _window()
         if w is None:
             return []
-        r = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+        r = w.create_file_dialog(_dialog_type("OPEN"), allow_multiple=True,
                                  file_types=file_types)
         if not r:
             return []
@@ -645,11 +654,10 @@ def _pick_file_multi(*file_types: str) -> List[str]:
 
 def _save_file(*file_types: str) -> str:
     try:
-        import webview
         w = _window()
         if w is None:
             return ""
-        r = w.create_file_dialog(webview.SAVE_DIALOG, save_filename="字幕.srt",
+        r = w.create_file_dialog(_dialog_type("SAVE"), save_filename="字幕.srt",
                                  file_types=file_types)
         if not r:
             return ""

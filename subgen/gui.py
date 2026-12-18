@@ -57,6 +57,19 @@ def get_window():
     return _WINDOW_HOLDER.get("w")
 
 
+def _dialog_type(kind: str) -> int:
+    """对话框类型常量：优先 pywebview 新 API（FileDialog.*），旧版本回退。
+
+    pywebview 6.x 把 webview.OPEN_DIALOG 等标成了弃用，每用一次都会打一条
+    warning，未来版本还会删掉；新 API 是 webview.FileDialog.OPEN/FOLDER/SAVE。
+    """
+    import webview
+    fd = getattr(webview, "FileDialog", None)
+    if fd is not None and hasattr(fd, kind):
+        return int(getattr(fd, kind))
+    return int(getattr(webview, kind + "_DIALOG"))
+
+
 def _model_cached(repo: str, cache_dir: str) -> bool:
     """判断模型是否已下载到本地（用于区分"下载中"和"就绪"，给用户明确反馈）。"""
     d = os.path.join(cache_dir, repo.replace("/", "--"))
@@ -197,7 +210,7 @@ class GuiApi:
         try:
             import webview
             r = get_window().create_file_dialog(
-                webview.OPEN_DIALOG, allow_multiple=True,
+                _dialog_type("OPEN"), allow_multiple=True,
                 file_types=(
                     "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.webm;*.m4v;*.ts;"
                     "*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma)",
@@ -214,8 +227,7 @@ class GuiApi:
         if not get_window():
             return ""
         try:
-            import webview
-            r = get_window().create_file_dialog(webview.FOLDER_DIALOG)
+            r = get_window().create_file_dialog(_dialog_type("FOLDER"))
             if not r:
                 return ""
             return r[0] if isinstance(r, (list, tuple)) else str(r)
