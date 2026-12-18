@@ -965,6 +965,8 @@ const S = {
   preview: [],        // 最近一次的字幕预览
   outDir: '',
   settings: {},       // 持久化设置
+  // pywebview 原生 DOM drop 通道是否可用（能拿到真实路径，见 gui_main._bind_native_drop）
+  nativeDrop: false,
 };
 
 let seq = 0;          // 拖拽排序用的稳定 id
@@ -1379,20 +1381,28 @@ async function addPaths(paths, opts) {
 function initDrop() {
   const drop = $('#drop');
   const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+  // drop 的落点必须让事件冒泡到 document：pywebview 的拖放监听挂在 document 上，
+  // 只有它收到事件才会触发 WebView2 的 FilesDropped 通道把真实路径回传给 Python。
+  // stopPropagation 会把事件拦死在 #drop 上，原生通道拿不到路径，所以原生可用时
+  // 这里只 preventDefault（阻止浏览器默认打开文件），不拦冒泡。
+  const stopDrop = (e) => { e.preventDefault(); if (!S.nativeDrop) e.stopPropagation(); };
   ['dragenter','dragover'].forEach(ev => {
     drop.addEventListener(ev, (e) => { stop(e); drop.classList.add('on'); });
   });
   ['dragleave','drop'].forEach(ev => {
     drop.addEventListener(ev, (e) => {
-      stop(e);
+      if (ev === 'dragleave') stop(e); else stopDrop(e);
       if (ev === 'dragleave' && drop.contains(e.relatedTarget)) return;
       drop.classList.remove('on');
     });
   });
   drop.addEventListener('drop', async (e) => {
+    // 原生通道可用：真实路径稍后由 Python 侧经 onDroppedPaths 推来，
+    // 这里不能再走 resolve_dropped 兜底（按文件名瞎找，找不到就误报错误）
+    if (S.nativeDrop) return;
     const files = Array.from(e.dataTransfer.files || []);
     if (files.length) {
-      // pywebview 下拿不到完整路径，改用 Python 侧解析文件名
+      // 旧版 pywebview：拿不到完整路径，改用 Python 侧解析文件名
       const names = files.map(f => f.name);
       const got = await window.pywebview.api.resolve_dropped(names);
       if (got && got.paths && got.paths.length) addPaths(got.paths);
@@ -1405,7 +1415,8 @@ function initDrop() {
   // 整页也接受拖放
   document.addEventListener('dragover', stop);
   document.addEventListener('drop', (e) => {
-    stop(e);
+    e.preventDefault();
+    if (!S.nativeDrop) e.stopPropagation();
     drop.dispatchEvent(new DragEvent('drop', { dataTransfer: e.dataTransfer }));
   });
 
@@ -2302,8 +2313,8 @@ window.onFatal = function (msg) {
   resetRunUI();
 };
 
-// 拖放：由 Python 侧 WinForms 事件推来真实路径
-// （HTML5 拖放在 pywebview 里拿不到完整路径，只能靠这条通道）
+// 拖放：由 Python 侧原生拖放通道推来真实路径
+// （pywebview 的 DOM drop 拿得到完整路径；拿不到时才走 resolve_dropped 兜底）
 window.onDroppedPaths = function (paths) {
   if (!paths || !paths.length) return;
   addPaths(paths);
@@ -2762,6 +2773,8 @@ async function boot() {
     const env = await withTimeout(window.pywebview.api.get_env(), 8000);
     if (env) {
       envLoaded = true;
+      // 原生拖放通道可用时，drop 处理交给 onDroppedPaths，不弹兜底错误
+      S.nativeDrop = !!env.native_drop;
       const dev = (env.device === 'cuda' ? 'GPU · ' : 'CPU · ')
         + (env.gpu_name || (env.device === 'cuda' ? 'GPU' : 'CPU'));
       if (env.ffmpeg === false) {

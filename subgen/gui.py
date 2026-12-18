@@ -44,6 +44,11 @@ MEDIA_EXTS = tuple(sorted(VIDEO_EXTS | AUDIO_EXTS))
 # 日志里刷出一大串 "Error while processing"。放在模块级就不会被扫到。
 _WINDOW_HOLDER: dict = {"w": None}
 
+# 原生 DOM 拖放通道是否可用（pywebview 6.x 的 FilesDropped 通道，能拿到真实路径）。
+# 同样放模块级：GuiApi 的公开属性会被 pywebview 递归扫描暴露给 JS，
+# 这个标志不需要暴露成 JS 可调用的方法，只通过 get_env() 带出去即可。
+_NATIVE_DROP: dict = {"on": False}
+
 # 当前任务开始时刻，用于计算总用时（进度事件里带上，界面显示"已用 X"）
 _JOB_T0: list = [0.0]
 
@@ -55,6 +60,11 @@ def set_window(w) -> None:
 
 def get_window():
     return _WINDOW_HOLDER.get("w")
+
+
+def set_native_drop(on: bool) -> None:
+    """登记原生拖放通道是否可用（见 gui_main._bind_native_drop）。"""
+    _NATIVE_DROP["on"] = bool(on)
 
 
 def _dialog_type(kind: str) -> int:
@@ -133,6 +143,9 @@ class GuiApi:
         except Exception:
             pass
         out["version"] = __import__("subgen", fromlist=["__version__"]).__version__
+        # 告诉前端：拖放的真实路径由原生通道（pywebview DOM drop）推来，
+        # 前端 HTML5 drop 监听就别再走 resolve_dropped 兜底（会误报找不到路径）。
+        out["native_drop"] = bool(_NATIVE_DROP["on"])
         return out
 
     # ---------------------------------------------------------- 提醒

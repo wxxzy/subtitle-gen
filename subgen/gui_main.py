@@ -130,6 +130,101 @@ def _fail(msg: str) -> int:
     return 1
 
 
+def _expand_dropped(paths, list_media):
+    """把拖入项展开成文件列表：目录递归列出其中的媒体文件，文件原样保留。"""
+    files = []
+    for p in paths or []:
+        try:
+            if os.path.isdir(p):
+                files.extend(list_media(p))
+            else:
+                files.append(p)
+        except Exception:
+            files.append(p)
+    return files
+
+
+def _bind_native_drop(window, on_files, log=_log) -> bool:
+    """挂 pywebview 6.x 的原生 DOM 拖放通道，把拖入文件的真实路径交给 on_files。
+
+    为什么不能用 WinForms 的 DragDrop（原 dropbridge.py 方案，实测无效）：
+    WebView2 子控件铺满窗体客户区且默认 AllowExternalDrop=True，自己吃掉了
+    外部拖放——OLE 拖放只投递给光标正下方窗口自己的 drop target，父窗体的
+    DragDrop 事件永远收不到。（只把它设为 False 也不行：Chromium 子窗口没了
+    drop target，整个客户区全拒收，只剩标题栏能放。）
+
+    pywebview 6.2+ 自带完整通道：
+      1. Python 侧在 document 上注册 drop 监听（DOMEventHandler）
+      2. JS 侧 _jsApiCallback 发现是 drop 事件，调
+         chrome.webview.postMessageWithAdditionalObjects('FilesDropped', files)
+      3. WebView2 把每个被拖文件的本地路径回传，edgechromium.py 存进
+         _dnd_state['paths']
+      4. util.py 分发 drop 事件时把路径写进
+         event['dataTransfer']['files'][i]['pywebviewFullPath']
+
+    注意：
+      - window.dom.document 要用 evaluate_js 生成事件对象，必须等 loaded 之后；
+        dragenter / dragover 也得 preventDefault，否则浏览器不允许 drop。
+      - 页面自己的 drop 监听不能 stopPropagation（见 index.html initDrop 注释），
+        否则事件到不了 document，第 2 步根本不会发生。
+      - set_native_drop(True) 必须在此刻同步置好：前端的 get_env() 可能早于
+        loaded 就发出，晚设会读到 False，误走 resolve_dropped 兜底弹错。
+    """
+    from .gui import set_native_drop
+    try:
+        from webview.dom import DOMEventHandler  # noqa: F401
+    except Exception as e:
+        log(f"原生拖放不可用：{type(e).__name__}: {e}")
+        return False
+
+    state = {"registered": False}
+
+    def _noop(_e):
+        pass
+
+    def _on_drop(e):
+        try:
+            dt = (e or {}).get("dataTransfer") or {}
+            files = dt.get("files") or []
+            paths = []
+            for f in files:
+                if isinstance(f, dict):
+                    p = f.get("pywebviewFullPath")
+                    if p:
+                        paths.append(p)
+            if paths:
+                on_files(paths)
+            else:
+                log("原生 drop 事件里没有 pywebviewFullPath（_dnd_state 为空？）")
+        except Exception as ex:
+            log(f"原生拖放回调失败：{type(ex).__name__}: {ex}")
+
+    def _register(*_args):
+        if state["registered"]:
+            return
+        try:
+            from webview.dom import DOMEventHandler
+            doc = window.dom.document
+            doc.events.dragenter += DOMEventHandler(_noop, True, True)
+            doc.events.dragover += DOMEventHandler(_noop, True, True)
+            doc.events.drop += DOMEventHandler(_on_drop, True, True)
+            state["registered"] = True
+            log("原生拖放已挂接")
+        except Exception as ex:
+            log(f"原生拖放挂接失败：{type(ex).__name__}: {ex}")
+            set_native_drop(False)
+            # 退回旧式 WinForms DragDrop，聊胜于无
+            try:
+                from .dropbridge import attach as attach_drop
+                attach_drop(window, on_files)
+            except Exception:
+                pass
+
+    set_native_drop(True)
+    window.events.loaded += _register
+    return True
+
+
 def main() -> int:
     t0 = time.time()
     _log("=== 启动 ===")
@@ -148,8 +243,7 @@ def main() -> int:
     if APP_DIR not in sys.path:
         sys.path.insert(0, APP_DIR)
 
-    from .gui import GuiApi, set_window
-    from .dropbridge import attach as attach_drop
+    from .gui import GuiApi, set_window, set_native_drop
 
     api = GuiApi()
     window = webview.create_window(
@@ -184,11 +278,26 @@ def main() -> int:
 
     window.events.closing += _on_closing
 
-    # 拖放：pywebview 不暴露拖放接口，挂 WinForms 的 DragDrop 事件补上
+    # 拖放：优先走 pywebview 原生 DOM drop 通道（能拿到真实路径）；
+    # 老的 WinForms DragDrop 在 WebView2 下收不到事件，只当旧版 pywebview 的兜底。
     def on_dropped(paths):
-        api.push_dropped(paths)
+        """拖入的真实路径：目录展开成里面的媒体文件，文件直接收，再推给前端。"""
+        files = _expand_dropped(paths, api.list_media)
+        if files:
+            api.push_dropped(files)
+        else:
+            _log(f"拖入项里没有可处理的文件：{paths!r}")
 
-    attach_drop(window, on_dropped)
+    if _bind_native_drop(window, on_dropped):
+        _log("拖放通道：原生 DOM drop")
+    else:
+        set_native_drop(False)
+        try:
+            from .dropbridge import attach as attach_drop
+            attach_drop(window, on_dropped)
+            _log("拖放通道：旧式 WinForms DragDrop（兜底）")
+        except Exception as e:
+            _log(f"拖放兜底挂接失败：{type(e).__name__}: {e}")
 
     # 窗口起来后主动置前，避免被其他最大化窗口压住、用户以为没启动
     threading.Thread(target=_raise_window, daemon=True, name="raise-window").start()
