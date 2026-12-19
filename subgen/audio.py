@@ -146,6 +146,36 @@ def fit_size(width: int, height: int, max_height: int = 0) -> Tuple[int, int]:
     return width, height
 
 
+def srt_force_style(font: str, width: int, height: int) -> str:
+    """给没有样式表的 SRT 生成 force_style，字号按画面分辨率换算。
+
+    ffmpeg 的 subtitles 滤镜给 SRT 套的默认 ASS 画布是 384×288，libass
+    再按「画面高度 / 288」放大。旧代码写死 FontSize=20，在 720×1280 竖屏
+    上被放大到 20 × 1280/288 ≈ 89（实测字形高 54px，一行英文几乎撑满
+    720 宽的屏幕），字大得离谱。
+
+    这里用与生成 ASS 相同的 auto_fontsize()（屏高 4.5%，竖屏还受宽度
+    限制），再折算回 384×288 画布单位：渲染出来的像素大小和 to_ass()
+    生成的 ASS 一致，和校对页预览也是同一套观感。
+    """
+    from .formats import auto_fontsize
+    w = max(1, int(width or 0))
+    h = max(1, int(height or 0) if height else 1080)
+    px = auto_fontsize(w, h)
+    k = 288.0 / float(h)            # 实际像素 -> 384×288 画布单位
+    fs = max(1, int(round(px * k)))
+    # 描边/阴影/底边距同样按画布折算：换算后等价于 1080p 下的 2px / 1px / 5%
+    outline = max(0.5, round(2.0 * 288.0 / 1080.0, 2))
+    shadow = max(0.2, round(1.0 * 288.0 / 1080.0, 2))
+    margin_v = max(1, int(round(h * 0.05 * k)))
+    parts = []
+    if font:
+        parts.append(f"FontName={font}")
+    parts += [f"FontSize={fs}", f"Outline={outline}", f"Shadow={shadow}",
+              f"MarginV={margin_v}", "Alignment=2"]
+    return ",".join(parts)
+
+
 def _nvenc_available(ffmpeg: str, codec: str = "h264_nvenc") -> bool:
     """机器上有没有可用的指定 NVENC 编码器（h264_nvenc / hevc_nvenc）。
 
@@ -431,7 +461,8 @@ class FFmpeg:
 
         ASS/SSA 自带样式表，直接用它的样式烧录（不做 force_style 覆盖），
         这样预览里调的字体/颜色/位置就是最终视频里的效果。
-        普通 SRT 没有样式信息，仍走原来的 FontName + FontSize 兜底。
+        普通 SRT 没有样式信息，由 srt_force_style() 按目标分辨率换算字号/
+        描边/底边距（别让 libass 默认 384×288 画布把字放大到撑满屏）。
 
         codec: "h264"（默认）或 "hevc"。
             H.264 NVENC 单边上限 4096（全系 NVIDIA GPU 一样），超出时
@@ -452,21 +483,21 @@ class FFmpeg:
         的机器上点一次合成，系统内存就被顶到 100%。NVENC 实测 455MB、
         快 3 倍；回退时的 x264 也限制线程数（≤8）压住内存。
         """
-        p = os.path.abspath(subtitle).replace("\\", "/").replace(":", r"\:")
-        if force_style:
-            vf = f"subtitles='{p}':force_style='{force_style}'"
-        elif os.path.splitext(subtitle)[1].lower() in (".ass", ".ssa"):
-            vf = f"subtitles='{p}'"
-        else:
-            style = f"FontName={font}," if font else ""
-            vf = f"subtitles='{p}':force_style='{style}FontSize=20'"
-
         # 超高分辨率先降采样，再烧字幕：
         # 顺序必须是 scale -> subtitles。libass 读 ASS 的 PlayRes（原始分辨率），
         # 会把字号/边距按 PlayRes->实际帧大小等比缩放，所以视觉大小不变；
         # 若反过来 subtitles -> scale，先按原始分辨率渲染再缩，文字会被压小。
         w, h = self.video_size(video)
         tw, th = fit_size(w, h, max_height)
+
+        p = os.path.abspath(subtitle).replace("\\", "/").replace(":", r"\:")
+        if force_style:
+            vf = f"subtitles='{p}':force_style='{force_style}'"
+        elif os.path.splitext(subtitle)[1].lower() in (".ass", ".ssa"):
+            vf = f"subtitles='{p}'"
+        else:
+            # SRT 没有样式表：按目标分辨率换算字号，别让 libass 默认画布把字放大好几倍
+            vf = f"subtitles='{p}':force_style='{srt_force_style(font or '', tw, th)}'"
         if (tw, th) != (w, h):
             vf = f"scale={tw}:{th},{vf}"
         self.out_size = (tw, th)

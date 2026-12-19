@@ -308,6 +308,77 @@ def build_preview_rows(variants, cues, src_lang_code: str = "",
     return rows
 
 
+def _is_bilingual_variant(v) -> bool:
+    return "bilingual" in str((v[0] if v else "") or "").lower()
+
+
+def pick_burn_variant(variants):
+    """挑要烧进画面的语种（返回 variants 里的那一项）。
+
+    优先级：双语 -> 译文 -> 原文。
+    没有双语时旧逻辑取 out_paths 里第一个 .srt，而 variants 固定按
+    「源语言 -> 译文」构造，第一个 .srt 恰好是源语言文件 —— 结果是英文
+    素材把英文字幕烧回英文视频上，用户看到的只有一行英文。译文才是
+    用户要看的字幕，所以非双语时取最后一条（译文）。
+    """
+    if not variants:
+        return ("", [], "")
+    for v in variants:
+        if _is_bilingual_variant(v):
+            return v
+    usable = [v for v in variants if v and v[1]]
+    return usable[-1] if usable else variants[-1]
+
+
+def variant_label(v) -> str:
+    """烧录/日志用的中文说明：双语 / 中文 / 原文…"""
+    if not v:
+        return "字幕"
+    if _is_bilingual_variant(v):
+        return "双语"
+    lang = str(v[2] or "")
+    if lang:
+        return lang_label(lang) or lang
+    return "原文"
+
+
+def prepare_burn_ass(variant, base_name: str, *, width: int, height: int,
+                     font: str = "Microsoft YaHei", fontsize: int = 0) -> str:
+    """把要烧录的变体渲染成带样式的 ASS（PlayRes=视频分辨率），返回临时文件路径。
+
+    为什么烧 ASS 而不是 SRT：
+      - SRT 没有样式表，libass 套默认 384×288 画布。旧代码写死 FontSize=20，
+        在 720×1280 竖屏上被放大到 ≈89（实测字形高 54px），一行英文几乎
+        撑满屏宽，字大得离谱；
+      - 生成 ASS 时 PlayRes 就是实际分辨率，to_ass() 的 auto_fontsize()
+        按「屏高 4.5%、竖屏还受宽度约束」推算字号，描边/底边距同比例，
+        和校对页预览同一套观感；双语时译文自动小一号（原文在上译文在下）。
+    """
+    suffix, vcues, _lang = variant
+    stem = f"{base_name}{suffix or ''}"
+    safe = "".join("_" if ch in '<>:"/\\|?*' else ch for ch in stem).strip(" .") or "sub"
+    path = os.path.join(tempfile.gettempdir(), f"subgen_burn_{safe}.ass")
+    write_subtitle(path, vcues, "ass", width=width, height=height,
+                   font=font, fontsize=fontsize)
+    return path
+
+
+def default_mux_lang(tracks, prefer: str = "") -> str:
+    """多轨封装的默认轨：优先 prefer（译文），没有就退回第一条。
+
+    旧逻辑直接拿 tracks[0][1]（variants 第一条 = 源语言），中文用户打开
+    MKV 默认显示的是英文轨；现在默认给译文轨。
+    """
+    if not tracks:
+        return ""
+    p = str(prefer or "").strip().lower()
+    if p:
+        for _path, lang in tracks:
+            if str(lang or "").strip().lower() == p:
+                return lang
+    return tracks[0][1]
+
+
 # ------------------------------------------------------------------ 单文件
 
 def run_one(
@@ -640,19 +711,15 @@ def run_one(
             rep.stage("burn", f"烧录硬字幕（{_burn_lbl}）…")
             _burn_t0 = time.time()
             target = vid_base + ".hardburn.mp4"
-            burn_srt = ""
-            for suffix, _vc, _vl in variants:
-                if suffix.endswith(".bilingual"):
-                    cand = os.path.join(vid_out_dir, f"{os.path.basename(base)}{suffix}.srt")
-                    if os.path.isfile(cand):
-                        burn_srt = cand
-                        break
-            if not burn_srt:
-                burn_srt = next((p for p in out_paths if p.endswith(".srt")), "")
-            if not burn_srt:
-                burn_srt = os.path.join(tempfile.gettempdir(), "subgen_burn.srt")
-                write_subtitle(burn_srt, variants[-1][1], "srt")
-            ff.burn(work_src, burn_srt, target, font=opts.font)
+            # 烧哪一份：双语 > 译文 > 原文（旧逻辑取 out_paths 第一个 .srt = 源语言）
+            burn_variant = pick_burn_variant(variants)
+            burn_ass = prepare_burn_ass(
+                burn_variant, os.path.basename(base),
+                width=frame_w, height=frame_h,
+                font=opts.font, fontsize=opts.font_size)
+            rep.log(f"[烧录] 字幕：{variant_label(burn_variant)}"
+                    f" · 画面 {frame_w}×{frame_h}")
+            ff.burn(work_src, burn_ass, target, font=opts.font)
             res.burn_encoder = getattr(ff, "last_encoder", "")
             _burn_secs = time.time() - _burn_t0
             rep.log(f"[烧录] 完成 · {encoder_label(res.burn_encoder) or '编码方式未知'}"
@@ -667,13 +734,22 @@ def run_one(
             target = vid_base + ".softsub.mkv"
             tracks = list(mux_tracks)
             if not tracks:
-                srt = next((p for p in out_paths if p.endswith(".srt")), "")
-                if not srt:
-                    srt = os.path.join(tempfile.gettempdir(), "subgen_mux.srt")
-                    write_subtitle(srt, cues, "srt")
-                tracks = [(srt, src_lang_code or "und")]
+                # 没有单语 SRT 轨（如只导出双语 / 非 srt 格式）：用要展示的那份兜底
+                fb = pick_burn_variant(variants)
+                safe = "".join("_" if ch in '<>:"/\\|?*' else ch
+                               for ch in os.path.basename(base)).strip(" .") or "sub"
+                srt = os.path.join(tempfile.gettempdir(), f"subgen_mux_{safe}.srt")
+                write_subtitle(srt, fb[1], "srt")
+                if _is_bilingual_variant(fb):
+                    tracks = [(srt, "und")]
+                else:
+                    _lang = (fb[2] or src_lang_code
+                             or norm_lang(opts.src_lang or res.language) or "und")
+                    tracks = [(srt, _lang)]
             if len(tracks) > 1:
-                ff.mux_multi(work_src, tracks, target, default_lang=tracks[0][1])
+                # 默认轨给译文（目标语言）；旧逻辑给 tracks[0]（源语言）
+                _def = default_mux_lang(tracks, norm_lang(opts.translate) or "")
+                ff.mux_multi(work_src, tracks, target, default_lang=_def)
             else:
                 ff.mux_soft(work_src, tracks[0][0], target, lang=tracks[0][1])
             res.muxed = os.path.abspath(target)

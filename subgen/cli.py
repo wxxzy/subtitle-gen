@@ -25,7 +25,10 @@ from .formats import write_subtitle
 from .models import PRESETS, gpu_summary, resolve_model, ensure_model
 from .segmenter import build_cues
 from . import segmenter
-from .tasks import build_asr_prompt, load_rules as _load_rules
+from .tasks import (
+    build_asr_prompt, load_rules as _load_rules,
+    pick_burn_variant, prepare_burn_ass, variant_label, default_mux_lang,
+)
 from .translator import (
     TranslateOptions, lang_label, make_translator, norm_lang, translate_cues,
 )
@@ -750,29 +753,19 @@ def process_one(
 
         # 可选：烧录 / 软字幕封装
         # 烧录必须挑「要显示的那一份」——双语场景下当然要烧双语的，
-        # 否则只烧了译文，中文原文白生成了。
+        # 否则只烧了译文，中文原文白生成了；没有双语时烧译文（不是源语言）。
         if args.burn and is_video(src):
             log("[附加] 烧录硬字幕…")
             target = vid_base + ".hardburn.mp4"
-            burn_srt = ""
-            for suffix, _vc, _vl in variants:
-                if suffix.endswith(".bilingual"):
-                    cand = os.path.join(vid_out_dir,
-                                        f"{os.path.basename(base)}{suffix}.srt")
-                    if os.path.isfile(cand):
-                        burn_srt = cand
-                        break
-            if not burn_srt:
-                for p in out_paths:
-                    if p.endswith(".srt"):
-                        burn_srt = p
-                        break
-            if not burn_srt:
-                burn_srt = os.path.join(tempfile.gettempdir(), "subgen_burn.srt")
-                write_subtitle(burn_srt, variants[-1][1], "srt")
+            burn_v = pick_burn_variant(variants)
+            burn_ass = prepare_burn_ass(
+                burn_v, os.path.basename(base),
+                width=frame_w, height=frame_h,
+                font=args.font, fontsize=args.font_size)
             if not quiet:
-                print(f"      使用字幕：{os.path.basename(burn_srt)}")
-            ff.burn(work_src, burn_srt, target, font=args.font)
+                print(f"      使用字幕：{variant_label(burn_v)}"
+                      f"（{frame_w}×{frame_h}，ASS 自动样式）")
+            ff.burn(work_src, burn_ass, target, font=args.font)
             result["burned"] = os.path.abspath(target)
             log(f"      -> {os.path.abspath(target)}")
 
@@ -781,15 +774,23 @@ def process_one(
             target = vid_base + ".softsub.mkv"
             tracks = list(mux_tracks)
             if not tracks:
-                # 没翻译时也可以封装单一轨道
-                srt = next((p for p in out_paths if p.endswith(".srt")), None)
-                if not srt:
-                    srt = os.path.join(tempfile.gettempdir(), "subgen_mux.srt")
-                    write_subtitle(srt, cues, "srt")
-                tracks = [(srt, src_lang_code or "und")]
+                # 没有单语 SRT 轨（没翻译 / 只出双语 / 非 srt 格式）：
+                # 用要展示的那份兜底，语言标签按实际语种标，别一律当源语言
+                fb = pick_burn_variant(variants)
+                safe = "".join("_" if ch in '<>:"/\\|?*' else ch
+                               for ch in os.path.basename(base)).strip(" .") or "sub"
+                srt = os.path.join(tempfile.gettempdir(), f"subgen_mux_{safe}.srt")
+                write_subtitle(srt, fb[1], "srt")
+                if "bilingual" in str(fb[0] or "").lower():
+                    tracks = [(srt, "und")]
+                else:
+                    _lang = (fb[2] or src_lang_code
+                             or norm_lang(args.src_lang or res.language) or "und")
+                    tracks = [(srt, _lang)]
 
             if len(tracks) > 1:
-                ff.mux_multi(work_src, tracks, target, default_lang=tracks[0][1])
+                _def = default_mux_lang(tracks, norm_lang(args.translate) or "")
+                ff.mux_multi(work_src, tracks, target, default_lang=_def)
                 if not quiet:
                     names = " / ".join(lang_label(l) for _, l in tracks)
                     print(f"      已封装 {len(tracks)} 条字幕轨：{names}")
