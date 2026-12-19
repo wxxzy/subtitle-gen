@@ -22,7 +22,7 @@ from .audio import FFmpeg, encoder_label, is_media_file, is_video
 from .engine import TranscribeOptions, Transcriber
 from .formats import write_subtitle
 from .reporter import Cancelled, NullReporter, Reporter
-from .segmenter import build_cues
+from .segmenter import Cue, build_cues
 from .translator import (
     TranslateOptions, lang_label, make_translator, norm_lang, translate_cues,
 )
@@ -312,20 +312,57 @@ def _is_bilingual_variant(v) -> bool:
     return "bilingual" in str((v[0] if v else "") or "").lower()
 
 
-def pick_burn_variant(variants):
-    """挑要烧进画面的语种（返回 variants 里的那一项）。
+def _safe_stem(name: str) -> str:
+    s = "".join("_" if ch in '<>:"/\\|?*' else ch for ch in str(name or ""))
+    return s.strip(" .") or "sub"
 
-    优先级：双语 -> 译文 -> 原文。
-    没有双语时旧逻辑取 out_paths 里第一个 .srt，而 variants 固定按
-    「源语言 -> 译文」构造，第一个 .srt 恰好是源语言文件 —— 结果是英文
-    素材把英文字幕烧回英文视频上，用户看到的只有一行英文。译文才是
-    用户要看的字幕，所以非双语时取最后一条（译文）。
+
+def bilingual_variant(variants):
+    """返回双语变体；没有现成的双语变体但源/译单语都齐时，现场合成一份。
+
+    用户打开「烧录字幕」时只有译文会被烧进画面（英文字幕不见了），
+    或者只烧了英文原文（旧 bug）——两边都不完整。英语学习类素材默认
+    应该中英同屏：有 `.bilingual` 变体就用它，没有就按 variants 固定
+    的「源在前、译在后」顺序把两份单语按时间轴一一配对合成双语 cue
+    （translate_cues 保证两者条数、时间轴完全一致）。源/译条数对不上
+    时返回 None，调用方退回单语逻辑。
     """
     if not variants:
-        return ("", [], "")
+        return None
     for v in variants:
         if _is_bilingual_variant(v):
             return v
+    mono = [v for v in variants if v and v[1]]
+    if len(mono) < 2:
+        return None
+    src_v, tgt_v = mono[0], mono[-1]
+    if len(src_v[1]) != len(tgt_v[1]):
+        return None
+    both = []
+    for a, b in zip(src_v[1], tgt_v[1]):
+        c = Cue(start=a.start, end=a.end, tokens=list(getattr(a, "tokens", []) or []))
+        c.lines = list(a.lines)
+        c.trans_lines = list(b.lines)
+        both.append(c)
+    src_code = src_v[2] or "src"
+    tgt_code = tgt_v[2] or "tgt"
+    return (f".{src_code}-{tgt_code}.bilingual", both, "")
+
+
+def pick_burn_variant(variants):
+    """挑要烧进画面的那份字幕（返回 variants 里的那一项）。
+
+    优先级：双语（含现场合成的）-> 译文 -> 原文。
+    - 旧逻辑取 out_paths 第一个 .srt（源语言）→ 英文素材只烧了英文；
+    - 只烧译文又会丢掉原文（用户反馈「只有中文一种字幕」）；
+    - 所以只要有源+译两份就烧中英双语，只有译文（如 only_translated）
+      或只有原文（未翻译/翻译失败）时才退回单语。
+    """
+    bi = bilingual_variant(variants)
+    if bi is not None:
+        return bi
+    if not variants:
+        return ("", [], "")
     usable = [v for v in variants if v and v[1]]
     return usable[-1] if usable else variants[-1]
 
@@ -355,28 +392,45 @@ def prepare_burn_ass(variant, base_name: str, *, width: int, height: int,
         和校对页预览同一套观感；双语时译文自动小一号（原文在上译文在下）。
     """
     suffix, vcues, _lang = variant
-    stem = f"{base_name}{suffix or ''}"
-    safe = "".join("_" if ch in '<>:"/\\|?*' else ch for ch in stem).strip(" .") or "sub"
+    safe = _safe_stem(f"{base_name}{suffix or ''}")
     path = os.path.join(tempfile.gettempdir(), f"subgen_burn_{safe}.ass")
     write_subtitle(path, vcues, "ass", width=width, height=height,
                    font=font, fontsize=fontsize)
     return path
 
 
-def default_mux_lang(tracks, prefer: str = "") -> str:
-    """多轨封装的默认轨：优先 prefer（译文），没有就退回第一条。
+def build_mux_tracks(variants, mux_tracks, base_name: str, *,
+                     src_lang_code: str = "", detected_lang: str = "") -> list:
+    """准备要封装进 MKV 的字幕轨：默认「中英双语」在第一条，随后各单语轨。
 
-    旧逻辑直接拿 tracks[0][1]（variants 第一条 = 源语言），中文用户打开
-    MKV 默认显示的是英文轨；现在默认给译文轨。
+    为什么加双语轨：软字幕默认轨是观众打开文件后直接看到的那条。
+    旧版只放单语轨且默认是英文（后改成中文），用户反馈「softsub 没有字幕」
+    ——不少播放器只自动启用第一条/default 轨，或者用户不会手动切。把
+    「中英双语」放第一条并设为默认，打开即有字幕且中英同屏；想只看某一种
+    语言再切到后面的中文 / English 轨。
+
+    没有翻译（只有原文）时不会加双语轨，退回单语轨并按实际语种标语言。
     """
+    tracks = []
+    bi = bilingual_variant(variants)
+    if bi is not None:
+        p = os.path.join(tempfile.gettempdir(),
+                         f"subgen_mux_bi_{_safe_stem(base_name)}.srt")
+        write_subtitle(p, bi[1], "srt")
+        tracks.append((p, "und", "中英双语"))
+    tracks.extend(mux_tracks)
     if not tracks:
-        return ""
-    p = str(prefer or "").strip().lower()
-    if p:
-        for _path, lang in tracks:
-            if str(lang or "").strip().lower() == p:
-                return lang
-    return tracks[0][1]
+        # 没有单语 SRT 轨（未翻译 / 非 srt 格式）：用要展示的那份兜底
+        fb = pick_burn_variant(variants)
+        p = os.path.join(tempfile.gettempdir(),
+                         f"subgen_mux_{_safe_stem(base_name)}.srt")
+        write_subtitle(p, fb[1], "srt")
+        if _is_bilingual_variant(fb):
+            tracks = [(p, "und", "中英双语")]
+        else:
+            lang = fb[2] or src_lang_code or detected_lang or "und"
+            tracks = [(p, lang)]
+    return tracks
 
 
 # ------------------------------------------------------------------ 单文件
@@ -732,26 +786,12 @@ def run_one(
             rep.check_cancel()
             rep.stage("mux", "封装多轨软字幕…")
             target = vid_base + ".softsub.mkv"
-            tracks = list(mux_tracks)
-            if not tracks:
-                # 没有单语 SRT 轨（如只导出双语 / 非 srt 格式）：用要展示的那份兜底
-                fb = pick_burn_variant(variants)
-                safe = "".join("_" if ch in '<>:"/\\|?*' else ch
-                               for ch in os.path.basename(base)).strip(" .") or "sub"
-                srt = os.path.join(tempfile.gettempdir(), f"subgen_mux_{safe}.srt")
-                write_subtitle(srt, fb[1], "srt")
-                if _is_bilingual_variant(fb):
-                    tracks = [(srt, "und")]
-                else:
-                    _lang = (fb[2] or src_lang_code
-                             or norm_lang(opts.src_lang or res.language) or "und")
-                    tracks = [(srt, _lang)]
-            if len(tracks) > 1:
-                # 默认轨给译文（目标语言）；旧逻辑给 tracks[0]（源语言）
-                _def = default_mux_lang(tracks, norm_lang(opts.translate) or "")
-                ff.mux_multi(work_src, tracks, target, default_lang=_def)
-            else:
-                ff.mux_soft(work_src, tracks[0][0], target, lang=tracks[0][1])
+            # 默认第一条「中英双语」轨（设为默认），后面跟各单语轨可切换
+            tracks = build_mux_tracks(
+                variants, mux_tracks, os.path.basename(base),
+                src_lang_code=src_lang_code,
+                detected_lang=norm_lang(opts.src_lang or res.language) or "")
+            ff.mux_multi(work_src, tracks, target, default_lang=tracks[0][1])
             res.muxed = os.path.abspath(target)
             res.outputs.append(res.muxed)
 

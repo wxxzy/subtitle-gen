@@ -27,7 +27,7 @@ from .segmenter import build_cues
 from . import segmenter
 from .tasks import (
     build_asr_prompt, load_rules as _load_rules,
-    pick_burn_variant, prepare_burn_ass, variant_label, default_mux_lang,
+    pick_burn_variant, prepare_burn_ass, variant_label, build_mux_tracks,
 )
 from .translator import (
     TranslateOptions, lang_label, make_translator, norm_lang, translate_cues,
@@ -772,30 +772,17 @@ def process_one(
         if args.mux and is_video(src):
             log("[附加] 封装软字幕…")
             target = vid_base + ".softsub.mkv"
-            tracks = list(mux_tracks)
-            if not tracks:
-                # 没有单语 SRT 轨（没翻译 / 只出双语 / 非 srt 格式）：
-                # 用要展示的那份兜底，语言标签按实际语种标，别一律当源语言
-                fb = pick_burn_variant(variants)
-                safe = "".join("_" if ch in '<>:"/\\|?*' else ch
-                               for ch in os.path.basename(base)).strip(" .") or "sub"
-                srt = os.path.join(tempfile.gettempdir(), f"subgen_mux_{safe}.srt")
-                write_subtitle(srt, fb[1], "srt")
-                if "bilingual" in str(fb[0] or "").lower():
-                    tracks = [(srt, "und")]
-                else:
-                    _lang = (fb[2] or src_lang_code
-                             or norm_lang(args.src_lang or res.language) or "und")
-                    tracks = [(srt, _lang)]
-
-            if len(tracks) > 1:
-                _def = default_mux_lang(tracks, norm_lang(args.translate) or "")
-                ff.mux_multi(work_src, tracks, target, default_lang=_def)
-                if not quiet:
-                    names = " / ".join(lang_label(l) for _, l in tracks)
-                    print(f"      已封装 {len(tracks)} 条字幕轨：{names}")
-            else:
-                ff.mux_soft(work_src, tracks[0][0], target, lang=tracks[0][1])
+            # 默认第一条「中英双语」轨（设为默认），后面跟各单语轨可切换
+            tracks = build_mux_tracks(
+                variants, mux_tracks, os.path.basename(base),
+                src_lang_code=src_lang_code,
+                detected_lang=norm_lang(args.src_lang or res.language) or "")
+            ff.mux_multi(work_src, tracks, target, default_lang=tracks[0][1])
+            if not quiet:
+                names = " / ".join(
+                    (t[2] if len(t) > 2 and t[2] else lang_label(t[1]))
+                    for t in tracks)
+                print(f"      已封装 {len(tracks)} 条字幕轨：{names}")
             result["muxed"] = os.path.abspath(target)
             log(f"      -> {os.path.abspath(target)}")
 

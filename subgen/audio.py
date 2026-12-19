@@ -644,7 +644,9 @@ class FFmpeg:
                   *, default_lang: str = "") -> str:
         """把多条字幕轨封装进同一个 MKV，播放器可自由切换。
 
-        tracks: [(字幕文件路径, 语言代码), ...]
+        tracks: [(字幕文件路径, 语言代码[, 轨道标题]), ...]
+            第三项可选，不传时按语言码取默认标题（中文 / English…）。
+            双语合成轨用 (路径, "und", "中英双语")。
 
         这才是「多语言合在一起」的正确形态——不是把两种语言塞进同一条字幕，
         而是各语言一条独立轨道，观众按需要开关。相比分开的文件，好处是
@@ -654,27 +656,33 @@ class FFmpeg:
             raise ValueError("至少需要一条字幕轨")
 
         cmd = [self.ffmpeg, "-hide_banner", "-loglevel", "error", "-y", "-i", video]
-        for path, _ in tracks:
-            cmd += ["-i", path]
+        for t in tracks:
+            cmd += ["-i", t[0]]
 
+        # 主视频/音频按「视频 -> 音频 -> 原字幕」顺序映射：
+        # 源 MP4 里音轨常排在视频前（-map 0 原样复制会把音频放成第 0 流），
+        # 部分播放器/转码工具默认按第一个流当视频，统一成视频在前最稳。
         # 第一条字幕轨强制转为 SRT：混用 ass/srt 输入时，若直接 -c copy
         # 会出现 MKV 内轨道类型不一致、部分播放器不识别的问题
-        cmd += ["-map", "0"]
+        cmd += ["-map", "0:v?", "-map", "0:a?", "-map", "0:s?"]
         for i in range(len(tracks)):
             cmd += ["-map", f"{i + 1}:0"]
         cmd += ["-c:v", "copy", "-c:a", "copy", "-c:s", "srt"]
 
-        for i, (_, lang) in enumerate(tracks):
+        for i, t in enumerate(tracks):
+            lang = t[1] if len(t) > 1 else ""
+            custom = t[2] if len(t) > 2 else ""
             code = _iso3(lang)
             cmd += [f"-metadata:s:s:{i}", f"language={code}"]
-            label = _track_title(lang)
+            label = custom or _track_title(lang)
             if label:
                 cmd += [f"-metadata:s:s:{i}", f"title={label}"]
 
         # 默认轨：优先用调用方指定，否则第一条
         default_idx = 0
         if default_lang:
-            for i, (_, lang) in enumerate(tracks):
+            for i, t in enumerate(tracks):
+                lang = t[1] if len(t) > 1 else ""
                 if lang == default_lang:
                     default_idx = i
                     break

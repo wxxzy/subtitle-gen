@@ -1,14 +1,16 @@
 """验证成片「烧录字幕」与「多轨封装」逻辑。
 
 覆盖：
-  - pick_burn_variant：双语 > 译文 > 原文（旧逻辑取 out_paths 第一个 .srt
-    = 源语言 → 只烧了英文）
+  - pick_burn_variant：双语优先；没有 .bilingual 变体时由源/译单语现场
+    合成双语（旧逻辑只有译文 → 烧出来「只有中文」）
+  - bilingual_variant / build_mux_tracks：软字幕默认第一条「中英双语」轨，
+    后面跟中文 / English 单语轨；未翻译时单轨按实际语种标语言
   - variant_label：双语 / 中文 / 原文
   - prepare_burn_ass：PlayRes=视频分辨率、auto_fontsize 推算、字号缩放、双语内联小字
   - srt_force_style：SRT 走 libass 默认 384×288 画布时的字号换算（不再巨大）
   - FFmpeg.burn 真实渲染：SRT / ASS 烧出的字形像素高度都在合理区间
-  - run_one 端到端（假识别/假翻译 + 真 ffmpeg）：烧录选译文、软字幕默认轨是中文、
-    未翻译时语言标签取自实际识别语言
+  - run_one 端到端（假识别/假翻译 + 真 ffmpeg）：烧录中英双语、软字幕三条轨
+    （und 双语 default=1 / eng / chi）、MKV 流顺序 video→audio→subtitle
 """
 
 from __future__ import annotations
@@ -61,18 +63,29 @@ def style_fontsize(ass_text: str) -> int:
 
 def test_pick_burn_variant():
     banner("[1] pick_burn_variant · 烧录用哪一份字幕")
-    from subgen.tasks import pick_burn_variant, variant_label
+    from subgen.segmenter import Cue
+    from subgen.tasks import bilingual_variant, pick_burn_variant, variant_label
     src, trans, req = make_cues()
 
     variants = [(".en", src, "en"), (".zh", trans, "zh")]
     v = pick_burn_variant(variants)
-    chk("无双语 -> 选译文 .zh（不是第一个 .en）", v[0] == ".zh", str(v[0]))
-    chk("译文标签是中文", variant_label(v) == "中文", variant_label(v))
+    chk("无 .bilingual 变体 -> 现场合成双语（不是只烧译文）",
+        v[0] == ".en-zh.bilingual", str(v[0]))
+    chk("合成双语条数与时间轴跟原文一致",
+        len(v[1]) == 1 and v[1][0].lines == ["Hello there"]
+        and v[1][0].trans_lines == ["你好，世界"]
+        and v[1][0].start == 0.0 and v[1][0].end == 1.0,
+        str(v[1]))
+    chk("合成双语标签是双语", variant_label(v) == "双语", variant_label(v))
+
+    bi = bilingual_variant(variants)
+    chk("bilingual_variant 返回同一结构", bi is not None and bi[0] == v[0])
 
     variants_bi = [(".en", src, "en"), (".zh", trans, "zh"),
                    (".en-zh.bilingual", req, "")]
     v = pick_burn_variant(variants_bi)
-    chk("有双语 -> 选双语", v[0].endswith(".bilingual"), str(v[0]))
+    chk("有现成双语 -> 直接用双语变体（不重复合成）",
+        v is variants_bi[2] and v[0].endswith(".bilingual"), str(v[0]))
     chk("双语标签是双语", variant_label(v) == "双语", variant_label(v))
 
     v = pick_burn_variant([(".en-zh.bilingual", req, "")])
@@ -80,11 +93,85 @@ def test_pick_burn_variant():
 
     v = pick_burn_variant([(".zh", trans, "zh")])
     chk("only_translated -> 选译文", v[0] == ".zh", str(v[0]))
+    chk("单语译文标签是中文", variant_label(v) == "中文", variant_label(v))
 
     v = pick_burn_variant([("", src, "")])
     chk("未翻译 -> 只有原文那份", v[0] == "" and v[1] is src, str(v[0]))
     chk("未翻译标签是原文", variant_label(v) == "原文", variant_label(v))
     chk("空 variants 不崩", pick_burn_variant([])[0] == "")
+
+    # 源/译条数对不上（异常数据）时不能强行配对，退回译文
+    en2 = [Cue(start=0.0, end=0.5, lines=["A"]), Cue(start=0.5, end=1.0, lines=["B"])]
+    zh1 = [Cue(start=0.0, end=1.0, lines=["甲乙"])]
+    chk("源/译条数不一致 -> bilingual_variant 返回 None",
+        bilingual_variant([(".en", en2, "en"), (".zh", zh1, "zh")]) is None)
+    chk("条数不一致时烧录退回译文 .zh",
+        pick_burn_variant([(".en", en2, "en"), (".zh", zh1, "zh")])[0] == ".zh")
+
+
+def test_build_mux_tracks():
+    banner("[1b] build_mux_tracks · 软字幕轨（默认中英双语 + 单语）")
+    from subgen.tasks import build_mux_tracks
+    src, trans, req = make_cues()
+    d = tempfile.mkdtemp(prefix="subgen_test_mux_")
+    try:
+        en_srt = os.path.join(d, "L.en.srt")
+        zh_srt = os.path.join(d, "L.zh.srt")
+        with open(en_srt, "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,000 --> 00:00:01,000\nHello there\n")
+        with open(zh_srt, "w", encoding="utf-8") as f:
+            f.write("1\n00:00:00,000 --> 00:00:01,000\n你好，世界\n")
+        mono = [(en_srt, "en"), (zh_srt, "zh")]
+
+        tracks = build_mux_tracks([(".en", src, "en"), (".zh", trans, "zh")],
+                                  mono, "Lesson10 (1):坏/名")
+        chk("有翻译 -> 共 3 条轨（双语 + 原文 + 译文）", len(tracks) == 3,
+            str(tracks))
+        if len(tracks) == 3:
+            chk("第 1 条是双语轨", tracks[0][1] == "und" and tracks[0][2] == "中英双语",
+                str(tracks[0]))
+            chk("后面依次是 en / zh 单语轨",
+                tracks[1][1] == "en" and tracks[2][1] == "zh",
+                str([t[1] for t in tracks]))
+            p = tracks[0][0]
+            chk("双语轨是临时 SRT 且文件名已清洗",
+                os.path.isfile(p) and os.path.basename(p).startswith("subgen_mux_bi_Lesson10"),
+                p)
+            with open(p, encoding="utf-8") as f:
+                txt = f.read()
+            chk("双语 SRT 同时含原文与译文（原文在上译文在下）",
+                "Hello there\n你好，世界" in txt, txt[:200])
+            chk("双语轨用 und 语言码 + 自定义标题",
+                tracks[0][1] == "und" and len(tracks[0]) >= 3)
+
+        # 未翻译：单轨按实际语种
+        t2 = build_mux_tracks([("", src, "")], [], "L",
+                              src_lang_code="", detected_lang="en")
+        chk("未翻译无单语轨 -> 兜底 1 条 eng 轨",
+            len(t2) == 1 and t2[0][1] == "en", str(t2))
+        t3 = build_mux_tracks([("", src, "")], mono[:1], "L",
+                              src_lang_code="", detected_lang="en")
+        chk("未翻译有单语轨 -> 不合成双语，只 1 条轨",
+            len(t3) == 1 and t3[0][1] == "en", str(t3))
+
+        # 只翻译不保留原文
+        t4 = build_mux_tracks([(".zh", trans, "zh")], mono[1:], "L",
+                              detected_lang="en")
+        chk("only_translated -> 无双语轨，仅 zh 轨",
+            len(t4) == 1 and t4[0][1] == "zh", str(t4))
+
+        # 只导出双语（无单语 SRT 轨）
+        t5 = build_mux_tracks([(".en-zh.bilingual", req, "")], [], "L")
+        chk("只有双语变体 -> 1 条 und 双语轨",
+            len(t5) == 1 and t5[0][1] == "und" and t5[0][2] == "中英双语",
+            str(t5))
+        with open(t5[0][0], encoding="utf-8") as f:
+            txt5 = f.read()
+        chk("兜底双语 SRT 也含两种语言", "Hello there" in txt5 and "你好，世界" in txt5,
+            txt5[:120])
+    finally:
+        import shutil
+        shutil.rmtree(d, ignore_errors=True)
 
 
 def test_prepare_burn_ass():
@@ -159,7 +246,19 @@ def test_srt_force_style():
 
 
 def _mk_video(path: str, ffmpeg: str, *, with_audio: bool = False,
+              audio_first: bool = False,
               w: int = 720, h: int = 1280, dur: float = 0.6):
+    """生成测试视频。audio_first=True 时音轨排在视频前（模拟某些源 MP4）。"""
+    if with_audio and audio_first:
+        cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
+               "-f", "lavfi", "-i", f"sine=frequency=440:duration={dur}",
+               "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:d={dur}:r=10",
+               "-map", "0:a", "-map", "1:v",
+               "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac",
+               "-shortest", path]
+        r = subprocess.run(cmd, capture_output=True, text=True,
+                           encoding="utf-8", errors="replace")
+        return r.returncode == 0 and os.path.isfile(path)
     cmd = [ffmpeg, "-hide_banner", "-loglevel", "error", "-y",
            "-f", "lavfi", "-i", f"color=c=gray:s={w}x{h}:d={dur}:r=10"]
     if with_audio:
@@ -252,8 +351,17 @@ def _ffprobe_streams(ffprobe: str, path: str):
         return []
 
 
+def _extract_sub(ffmpeg: str, path: str, idx: int) -> str:
+    """把第 idx 条字幕轨抽成 SRT 文本，失败返回空串。"""
+    r = subprocess.run(
+        [ffmpeg, "-hide_banner", "-loglevel", "error", "-i", path,
+         "-map", f"0:s:{idx}", "-f", "srt", "-"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace")
+    return r.stdout if r.returncode == 0 else ""
+
+
 def test_run_one_e2e():
-    banner("[5] run_one 端到端 · 烧录选译文 / 软字幕默认中文轨")
+    banner("[5] run_one 端到端 · 默认中英双语烧录 / 三轨软字幕 / 流顺序")
     from subgen.audio import FFmpeg
     from subgen.engine import TranscribeResult
     from subgen.segmenter import Token
@@ -267,10 +375,14 @@ def test_run_one_e2e():
         return
     d = tempfile.mkdtemp(prefix="subgen_test_e2e_")
     try:
+        # 场景 A 刻意用「音轨排在视频前」的源文件，验证封装后流顺序被纠正
         v = os.path.join(d, "lesson.mp4")
-        if not _mk_video(v, ff.ffmpeg, with_audio=True, dur=1.2):
+        if not _mk_video(v, ff.ffmpeg, with_audio=True, audio_first=True, dur=1.2):
             print("  SKIP  生成测试视频失败")
             return
+        src_types = [s.get("codec_type") for s in _ffprobe_streams(ff.ffprobe, v)]
+        chk("A 源文件：音轨确实排在第 0 流（模拟真实素材）",
+            src_types[:2] == ["audio", "video"], str(src_types))
 
         class FakeT:
             _model = True
@@ -313,6 +425,7 @@ def test_run_one_e2e():
         T.prepare_burn_ass = wrap
         try:
             # --- 场景 A：翻译成中文 + 不开双语 + burn + mux ---
+            # 用户反馈「hardburn 只有中文」：不开 sBi 也应默认烧出中英双语
             out_a = os.path.join(d, "out_a")
             opts = RunOptions(
                 inputs=[v], output=out_a, formats=["srt"],
@@ -321,36 +434,56 @@ def test_run_one_e2e():
             res = run_one(v, opts, transcriber=FakeT("en"),
                           translator=FakeTr(), quiet=True)
             chk("A: 任务成功", res.ok, res.error)
-            chk("A: 烧录用的是译文 .zh（旧 bug 是 .en）",
-                bool(seen) and seen[-1][0] == ".zh", str([s[0] for s in seen]))
+            chk("A: 未开双语也烧「现场合成的双语」变体",
+                bool(seen) and seen[-1][0] == ".en-zh.bilingual",
+                str([s[0] for s in seen]))
             if seen:
                 with open(seen[-1][1], encoding="utf-8") as f:
                     ass = f.read()
-                chk("A: 烧录 ASS 含译文、无英文原文",
-                    "你好" in ass and "Hello" not in ass, ass[:120])
+                chk("A: 烧录 ASS 同时含英文原文与中文译文（译文小号）",
+                    "Hello" in ass and "你好" in ass
+                    and re.search(r"\\fs\d+", ass) is not None, ass[:200])
             chk("A: hardburn.mp4 已生成",
                 bool(res.burned) and os.path.isfile(res.burned), res.burned)
             chk("A: softsub.mkv 已生成",
                 bool(res.muxed) and os.path.isfile(res.muxed), res.muxed)
             bb = _frame_bbox(ff.ffmpeg, res.burned, os.path.join(d, "a.png"))
-            chk("A: 成片画面有字幕且字号不巨大",
-                bb is not None and 12 <= bb[3] <= 40, str(bb))
+            chk("A: 画面双语两行字幕（比单行高）且不撑屏",
+                bb is not None and 30 <= bb[3] <= 110 and bb[2] < 420, str(bb))
 
-            subs = [s for s in _ffprobe_streams(ff.ffprobe, res.muxed)
-                    if s.get("codec_type") == "subtitle"]
-            chk("A: 软字幕共 2 条轨", len(subs) == 2,
+            streams = _ffprobe_streams(ff.ffprobe, res.muxed)
+            types = [s.get("codec_type") for s in streams]
+            chk("A: MKV 流顺序统一为 video -> audio -> subtitle",
+                types[:2] == ["video", "audio"]
+                and all(t == "subtitle" for t in types[2:]), str(types))
+            subs = [s for s in streams if s.get("codec_type") == "subtitle"]
+            chk("A: 软字幕共 3 条轨（默认双语 + 单语）", len(subs) == 3,
                 str([(s.get("tags", {}).get("language")) for s in subs]))
-            if len(subs) == 2:
-                langs = [s.get("tags", {}).get("language") for s in subs]
-                chk("A: 轨道语言是 eng + chi", langs == ["eng", "chi"], str(langs))
-                chk("A: 默认轨是中文 chi（旧版默认英文）",
-                    subs[1].get("disposition", {}).get("default") == 1
-                    and subs[0].get("disposition", {}).get("default") == 0,
-                    str([s.get("disposition", {}).get("default") for s in subs]))
-                chk("A: 轨道标题是 English / 中文",
-                    subs[0].get("tags", {}).get("title") == "English"
-                    and subs[1].get("tags", {}).get("title") == "中文",
-                    str([s.get("tags", {}).get("title") for s in subs]))
+            if len(subs) == 3:
+                chk("A: 第 1 条是 und 中英双语且设为默认",
+                    subs[0].get("tags", {}).get("language") in (None, "und")
+                    and subs[0].get("tags", {}).get("title") == "中英双语"
+                    and subs[0].get("disposition", {}).get("default") == 1
+                    and subs[1].get("disposition", {}).get("default") == 0
+                    and subs[2].get("disposition", {}).get("default") == 0,
+                    str([(s.get("tags", {}).get("language"),
+                          s.get("tags", {}).get("title"),
+                          s.get("disposition", {}).get("default")) for s in subs]))
+                chk("A: 后两条单语轨是 eng / chi，标题 English / 中文",
+                    [s.get("tags", {}).get("language") for s in subs[1:]] == ["eng", "chi"]
+                    and [s.get("tags", {}).get("title") for s in subs[1:]]
+                    == ["English", "中文"],
+                    str([(s.get("tags", {}).get("language"),
+                          s.get("tags", {}).get("title")) for s in subs[1:]]))
+                t_bi = _extract_sub(ff.ffmpeg, res.muxed, 0)
+                chk("A: 第 1 条轨内容同时有英文与中文（打开即可见双语）",
+                    "Hello" in t_bi and "你好" in t_bi, t_bi[:160])
+                t_en = _extract_sub(ff.ffmpeg, res.muxed, 1)
+                t_zh = _extract_sub(ff.ffmpeg, res.muxed, 2)
+                chk("A: 第 2/3 条轨分别是纯英文 / 纯中文",
+                    "Hello" in t_en and "你好" not in t_en
+                    and "你好" in t_zh and "Hello" not in t_zh,
+                    f"en={t_en[:60]!r} zh={t_zh[:60]!r}")
 
             # --- 场景 B：开双语 -> 烧双语 ---
             seen.clear()
@@ -376,6 +509,16 @@ def test_run_one_e2e():
             chk("B: 双语 SRT 已导出",
                 any(p.endswith(".bilingual.srt") for p in res_b.outputs),
                 str(res_b.outputs))
+            subs_b = [s for s in _ffprobe_streams(ff.ffprobe, res_b.muxed)
+                      if s.get("codec_type") == "subtitle"]
+            chk("B: 软字幕仍为 3 条轨，默认轨 und 双语（不重复生成两条双语）",
+                len(subs_b) == 3
+                and subs_b[0].get("tags", {}).get("language") in (None, "und")
+                and subs_b[0].get("tags", {}).get("title") == "中英双语"
+                and subs_b[0].get("disposition", {}).get("default") == 1,
+                str([(s.get("tags", {}).get("language"),
+                      s.get("tags", {}).get("title"),
+                      s.get("disposition", {}).get("default")) for s in subs_b]))
 
             # --- 场景 C：不翻译，只封装软字幕 -> 语言标签按实际识别语种，不再是 und ---
             out_c = os.path.join(d, "out_c")
@@ -391,10 +534,17 @@ def test_run_one_e2e():
                       if s.get("codec_type") == "subtitle"]
             chk("C: 单轨软字幕语言标为 eng（不是 und）",
                 len(subs_c) == 1
-                and subs_c[0].get("tags", {}).get("language") == "eng",
-                str([(s.get("tags", {}).get("language")) for s in subs_c]))
+                and subs_c[0].get("tags", {}).get("language") == "eng"
+                and subs_c[0].get("tags", {}).get("title") == "English",
+                str([(s.get("tags", {}).get("language"),
+                      s.get("tags", {}).get("title")) for s in subs_c]))
             chk("C: 单轨默认 disposition=default",
                 bool(subs_c) and subs_c[0].get("disposition", {}).get("default") == 1)
+            types_c = [s.get("codec_type")
+                       for s in _ffprobe_streams(ff.ffprobe, res_c.muxed)]
+            chk("C: 未翻译的 MKV 流顺序也是 video -> audio -> subtitle",
+                types_c[:2] == ["video", "audio"]
+                and types_c[2:] == ["subtitle"], str(types_c))
         finally:
             T.prepare_burn_ass = orig
     finally:
@@ -403,6 +553,7 @@ def test_run_one_e2e():
 
 if __name__ == "__main__":
     test_pick_burn_variant()
+    test_build_mux_tracks()
     test_prepare_burn_ass()
     test_srt_force_style()
     test_real_burn_render()
