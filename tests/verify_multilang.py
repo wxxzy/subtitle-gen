@@ -677,11 +677,11 @@ def test_highres_font_scaling():
     chk("微调 offset 保持原始像素",
         tall["mv"] == auto_margin_v(7680) + 1000, str(tall["mv"]))
 
-    # 自动底部边距 = 画面高度 12%（避开播放器进度条/控制栏遮挡）
-    chk("自动边距比例是 12%", AUTO_MARGIN_V_RATIO == 0.12)
-    chk("1080p 自动边距 = 130（旧 54）", auto_margin_v(1080) == 130,
+    # 自动底部边距 = 画面高度 17%（避开播放器进度条/控制栏遮挡）
+    chk("自动边距比例是 17%", AUTO_MARGIN_V_RATIO == 0.17)
+    chk("1080p 自动边距 = 184（旧 54）", auto_margin_v(1080) == 184,
         str(auto_margin_v(1080)))
-    chk("720×1280 竖屏自动边距 = 154（旧 64）", auto_margin_v(1280) == 154,
+    chk("720×1280 竖屏自动边距 = 218（旧 64）", auto_margin_v(1280) == 218,
         str(auto_margin_v(1280)))
     chk("小画面边距有下限 24", auto_margin_v(100) == 24, str(auto_margin_v(100)))
 
@@ -689,7 +689,7 @@ def test_highres_font_scaling():
     html = open(os.path.join(APP, "webui", "review.html"), encoding="utf-8").read()
     chk("浮层用 fontRef=min(1080,vh) 同一基准", "fontRef = Math.min(1080, vh)" in html)
     chk("浮层描边同步基准", "* shownH / fontRef" in html)
-    chk("浮层自动边距同为 12%（与后端一致）", "fontRef * 0.12" in html)
+    chk("浮层自动边距同为 17%（与后端一致）", "fontRef * 0.17" in html)
 
 
 def main() -> int:

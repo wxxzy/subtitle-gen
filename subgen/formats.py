@@ -121,9 +121,9 @@ def auto_fontsize(width: int, height: int) -> int:
 
 # 自动底部边距（占画面高度的比例）。
 # 旧值是 5%（720×1280 只有 64px），不少播放器底部进度条/控制栏、
-# 手机端短视频平台的文案区会盖到字幕；提到 12% 让字幕整体上移避开，
+# 手机端短视频平台的文案区会盖到字幕；提到 17% 让字幕整体上移避开，
 # 同时仍靠画面下方、不挡主体内容。ASS / SRT 换算 / 校对页预览共用此比例。
-AUTO_MARGIN_V_RATIO = 0.12
+AUTO_MARGIN_V_RATIO = 0.17
 
 
 def auto_margin_v(height: int) -> int:

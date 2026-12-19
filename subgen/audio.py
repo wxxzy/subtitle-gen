@@ -165,7 +165,7 @@ def srt_force_style(font: str, width: int, height: int) -> str:
     k = 288.0 / float(h)            # 实际像素 -> 384×288 画布单位
     fs = max(1, int(round(px * k)))
     # 描边/阴影/底边距同样按画布折算：换算后等价于 1080p 下的 2px / 1px，
-    # 底边距与自动 ASS 一样占画面高度 12%（避开播放器进度条遮挡）
+    # 底边距与自动 ASS 一样占画面高度 17%（避开播放器进度条遮挡）
     outline = max(0.5, round(2.0 * 288.0 / 1080.0, 2))
     shadow = max(0.2, round(1.0 * 288.0 / 1080.0, 2))
     margin_v = max(1, int(round(auto_margin_v(h) * k)))

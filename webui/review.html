@@ -1595,8 +1595,8 @@ function applyOverlayStyle(){
   };
   const fontRef = Math.min(1080, vh);  // 与后端 ui_scale 一致：高于 1080p 才放大
   const base = st.font_size ? Number(st.font_size) : autoFont();
-  // 边距 0=自动：与后端 auto_margin_v() 一致取画面高度 12%（避开底部进度条遮挡）
-  const margin = st.margin ? Number(st.margin) : Math.round(fontRef * 0.12);
+  // 边距 0=自动：与后端 auto_margin_v() 一致取画面高度 17%（避开底部进度条遮挡）
+  const margin = st.margin ? Number(st.margin) : Math.round(fontRef * 0.17);
   const px = (v) => Math.max(9, Math.round(v * shownH / fontRef));  // 字号/描边，最小 9
   const sc = (v) => Math.round(v * ratio);               // 微调是视频原始像素，保持原样
   const layers = st.layers || DEFAULT_STYLE.layers;
