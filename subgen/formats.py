@@ -119,6 +119,18 @@ def auto_fontsize(width: int, height: int) -> int:
     return max(14, size)
 
 
+# 自动底部边距（占画面高度的比例）。
+# 旧值是 5%（720×1280 只有 64px），不少播放器底部进度条/控制栏、
+# 手机端短视频平台的文案区会盖到字幕；提到 12% 让字幕整体上移避开，
+# 同时仍靠画面下方、不挡主体内容。ASS / SRT 换算 / 校对页预览共用此比例。
+AUTO_MARGIN_V_RATIO = 0.12
+
+
+def auto_margin_v(height: int) -> int:
+    """未指定边距时按画面推算底部安全边距（ASS/PlayRes 像素）。"""
+    return max(24, int(round(float(height) * AUTO_MARGIN_V_RATIO)))
+
+
 def ass_color(hex_color: str) -> str:
     """CSS #RRGGBB -> ASS &H00BBGGRR&（ASS 用 BGR，不是 RGB）。"""
     s = str(hex_color or "").strip().lstrip("#")
@@ -181,7 +193,7 @@ def to_ass(
         align = {"top": 8, "center": 5, "bottom": 2}.get(
             str(cfg.get("position", "bottom")), 2)
         # 0 = 自动（界面默认），不要当成贴边
-        margin_v = int(cfg.get("margin") or max(12, height * 0.05))
+        margin_v = int(cfg.get("margin") or auto_margin_v(height))
         # 上下微调（正数上移）。居中用 Alignment=5，MarginV 不参与定位，
         # 所以旧单轨接口只在顶/底生效；工作台走 to_ass_tracks，三种位置都支持。
         offset = int(cfg.get("offset") or 0)
@@ -192,7 +204,7 @@ def to_ass(
         bold = 0
         color = "&H00FFFFFF&"
         align = 2
-        margin_v = max(12, int(height * 0.05))
+        margin_v = auto_margin_v(height)
 
     # 描边颜色：白字压在白背景上时，靠这一圈颜色把字"抠"出来。
     # 不传 style 时保持旧版黑边，行为不变。
@@ -311,7 +323,7 @@ def to_ass_tracks(
     scale_h = ui_scale(height)
     base = (max(1, int(round(fontsize * scale_h))) if fontsize and fontsize > 0
             else auto_fontsize(width, height))  # 界面字号=1080p 等效，按比例放大
-    margin_v = int(margin) if margin else max(12, int(height * 0.05))
+    margin_v = int(margin) if margin else auto_margin_v(height)
 
     def esc(s: str) -> str:
         return s.replace("\\", "\\\\").replace("{", "\\{").replace("}", "\\}")

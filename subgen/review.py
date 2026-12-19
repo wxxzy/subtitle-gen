@@ -34,7 +34,7 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "shadow": 1,
     "position": "bottom",    # top | center | bottom（粗定位）
     "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
-    "margin": 0,             # 0 = 自动（画面高度的 5%）
+    "margin": 0,             # 0 = 自动（画面高度的 12%，避开底部进度条）
     # 烧录前把画面等比缩到不超过该高度；0=原尺寸。
     # H.264 NVENC 单边上限 4096（NVIDIA 全系如此），8K 源要保 H.264 + GPU
     # 就得缩到 ≤4096（1080×1920 / 2160×3840）；要原尺寸请选 hevc。

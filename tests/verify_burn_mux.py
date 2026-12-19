@@ -61,6 +61,12 @@ def style_fontsize(ass_text: str) -> int:
     return int(part[2])
 
 
+def style_margin_v(ass_text: str) -> int:
+    """取 Default 样式的 MarginV（字段索引 21）。"""
+    line = next(l for l in ass_text.splitlines() if l.startswith("Style: Default"))
+    return int(line.split(",")[21])
+
+
 def test_pick_burn_variant():
     banner("[1] pick_burn_variant · 烧录用哪一份字幕")
     from subgen.segmenter import Cue
@@ -193,6 +199,11 @@ def test_prepare_burn_ass():
         style_fontsize(ass) * 20 <= 720 * 0.84 + 1, str(style_fontsize(ass)))
     chk("字体透传", "Microsoft YaHei" in ass)
     chk("字幕文本是译文", "你好，世界" in ass and "Hello there" not in ass)
+    from subgen.formats import auto_margin_v, AUTO_MARGIN_V_RATIO
+    chk("自动底部边距 = 画面高度 12%（避开播放器进度条）",
+        AUTO_MARGIN_V_RATIO == 0.12
+        and style_margin_v(ass) == auto_margin_v(1280) == 154,
+        str(style_margin_v(ass)))
 
     p2 = prepare_burn_ass((".zh", trans, "zh"), "Lesson10",
                           width=720, height=1280, fontsize=30)
@@ -209,6 +220,9 @@ def test_prepare_burn_ass():
     chk("横屏 1080p 自动字号 = height*0.05",
         style_fontsize(ass3) == auto_fontsize(1920, 1080) == 54,
         str(style_fontsize(ass3)))
+    chk("1080p 自动底部边距 = 130（12%）",
+        style_margin_v(ass3) == auto_margin_v(1080) == 130,
+        str(style_margin_v(ass3)))
     chk("双语：原文与译文都在", "Hello there" in ass3 and "你好，世界" in ass3)
     m = re.search(r"\\fs(\d+)", ass3)
     chk("双语：译文用更小字号", bool(m) and int(m.group(1)) < style_fontsize(ass3),
@@ -220,7 +234,7 @@ def test_prepare_burn_ass():
 def test_srt_force_style():
     banner("[3] srt_force_style · SRT 走默认画布时的字号换算")
     from subgen.audio import srt_force_style
-    from subgen.formats import auto_fontsize
+    from subgen.formats import auto_fontsize, auto_margin_v
 
     st = srt_force_style("Microsoft YaHei", 720, 1280)
     kv = dict(x.split("=", 1) for x in st.split(",") if "=" in x)
@@ -234,6 +248,10 @@ def test_srt_force_style():
     chk("720×1280 换算后渲染字号接近 auto_fontsize(30)",
         abs(px - want) <= 3, f"fs={fs} -> {px:.1f}px vs {want}")
     chk("远小于旧写死 FontSize=20 的 ≈89px", px < 40, f"{px:.1f}")
+    mv_px = int(kv["MarginV"]) * 1280 / 288.0
+    want_mv = auto_margin_v(1280)
+    chk("720×1280 MarginV 换算后≈154px（画面高度 12%）",
+        abs(mv_px - want_mv) <= 4, f"MarginV={kv['MarginV']} -> {mv_px:.1f}px vs {want_mv}")
 
     for (w, h) in ((1920, 1080), (3840, 2160), (4320, 7680)):
         kv = dict(x.split("=", 1) for x in srt_force_style("", w, h).split(",") if "=" in x)
@@ -322,6 +340,8 @@ def test_real_burn_render():
             chk("SRT 字形高度合理（旧版 54px → 新版约 19px）",
                 12 <= bb[3] <= 28, f"bbox={bb}")
             chk("SRT 行宽不撑屏（< 一半屏宽）", bb[2] < 360, f"bbox={bb}")
+            chk("SRT 字幕底部高于画面 88%（避开进度条）",
+                bb[1] + bb[3] <= 1280 * 0.90, f"bbox={bb}")
 
         _, trans, _ = make_cues()
         ass = prepare_burn_ass((".zh", trans, "zh"), "t",
@@ -334,6 +354,8 @@ def test_real_burn_render():
         if bb2:
             chk("ASS 字形高度合理（约 22px）", 12 <= bb2[3] <= 34, f"bbox={bb2}")
             chk("ASS 行宽适中", 60 <= bb2[2] <= 360, f"bbox={bb2}")
+            chk("ASS 字幕底部高于画面 88%（避开进度条）",
+                bb2[1] + bb2[3] <= 1280 * 0.90, f"bbox={bb2}")
     finally:
         shutil.rmtree(d, ignore_errors=True)
 

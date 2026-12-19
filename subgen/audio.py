@@ -158,16 +158,17 @@ def srt_force_style(font: str, width: int, height: int) -> str:
     限制），再折算回 384×288 画布单位：渲染出来的像素大小和 to_ass()
     生成的 ASS 一致，和校对页预览也是同一套观感。
     """
-    from .formats import auto_fontsize
+    from .formats import auto_fontsize, auto_margin_v
     w = max(1, int(width or 0))
     h = max(1, int(height or 0) if height else 1080)
     px = auto_fontsize(w, h)
     k = 288.0 / float(h)            # 实际像素 -> 384×288 画布单位
     fs = max(1, int(round(px * k)))
-    # 描边/阴影/底边距同样按画布折算：换算后等价于 1080p 下的 2px / 1px / 5%
+    # 描边/阴影/底边距同样按画布折算：换算后等价于 1080p 下的 2px / 1px，
+    # 底边距与自动 ASS 一样占画面高度 12%（避开播放器进度条遮挡）
     outline = max(0.5, round(2.0 * 288.0 / 1080.0, 2))
     shadow = max(0.2, round(1.0 * 288.0 / 1080.0, 2))
-    margin_v = max(1, int(round(h * 0.05 * k)))
+    margin_v = max(1, int(round(auto_margin_v(h) * k)))
     parts = []
     if font:
         parts.append(f"FontName={font}")
