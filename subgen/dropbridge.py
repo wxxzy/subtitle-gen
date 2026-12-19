@@ -1,20 +1,21 @@
-"""拖放路径桥接。
+"""拖放路径桥接（旧方案的兜底保留，现已不生效）。
 
-背景：pywebview 6.x 没暴露 HTML5 拖放的接口，浏览器沙箱也拿不到本地文件
-真实路径（只能拿到文件名）。但 pywebview 的 Windows 后端是 pythonnet 驱动的
-WinForms，而 WinForms 有完整的 DragDrop 事件、能拿到真实路径。
-
-做法：找到 pywebview 的主窗体，挂 DragDrop 事件，把路径交给前端。
-这是唯一可靠的方案——纯前端做不到。
+★★ 已被 pywebview 原生 DOM drop 通道取代（见 gui_main._bind_native_drop） ★★
+原设想：pywebview 的 HTML5 拖放只能拿到文件名，WinForms 窗体有 DragDrop 事件
+能拿真实路径。实测这条路走不通：
+  - WebView2 子控件铺满窗体客户区且默认 AllowExternalDrop=True，外部拖放
+    直接投递给光标下的 WebView2，父窗体的 DragDrop 永远不会触发；
+  - 把 AllowExternalDrop 设为 False 也没用：Chromium 子窗口失去 drop target
+    后整个客户区拒收拖放，只有标题栏可用。
+现在只在旧版 pywebview（没有 webview.dom 拖放能力）时作为兜底调用。
 """
 
 from __future__ import annotations
 
-import json
 import os
 import threading
 import time
-from typing import Callable, List, Optional
+from typing import Callable, List
 
 
 def attach(window, on_files: Callable[[List[str]], None]) -> bool:

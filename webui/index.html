@@ -171,6 +171,10 @@ button.icon-only svg{margin:0}
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
 }
 .q-sub{font-size:11px;color:var(--ink3);margin-top:1px;display:flex;gap:8px;align-items:center}
+.q-dir{
+  font-size:10.5px;color:var(--brand-d);margin-top:2px;
+  max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;
+}
 .q-sub .sep{color:#d3dae4}
 .q-tag{
   font-size:10px;font-weight:700;padding:1px 6px;border-radius:5px;
@@ -191,7 +195,11 @@ button.icon-only svg{margin:0}
   border:1px solid var(--line);background:#fff;color:var(--ink2);
   padding:2px 8px;border-radius:7px;font-size:11.5px;line-height:1.5;flex-shrink:0;
 }
-.q-pv:hover,.q-re.retry:hover{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
+.q-pv:hover,.q-re.retry:hover,.q-rv:hover{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
+.q-rv{
+  border:1px solid #cddcf7;background:var(--brand-soft);color:var(--brand-d);
+  padding:2px 8px;border-radius:7px;font-size:11.5px;line-height:1.5;flex-shrink:0;font-weight:600;
+}
 .q-prog{height:3px;background:#e8edf4;border-radius:2px;overflow:hidden;margin-top:5px}
 .q-prog i{display:block;height:100%;background:linear-gradient(90deg,#5b85f8,#3b6ef5);
   border-radius:2px;transition:width .3s ease}
@@ -204,26 +212,112 @@ button.icon-only svg{margin:0}
 .empty p{font-size:12.5px}
 .empty .sub{font-size:11.5px;color:#a8b1bd;margin-top:3px}
 
-/* ---------- 设置面板 ---------- */
-.set{display:flex;flex-direction:column;gap:9px}
-/* 分组可折叠：设置项多而侧栏窄，全部展开要滚很久才能找到「搜索宽度」。
-   点分组标题即可收起/展开，状态记住；常用组（识别/翻译）默认展开。 */
-.grp-t{
-  font-size:10.5px;font-weight:700;color:var(--ink3);letter-spacing:.06em;
-  text-transform:uppercase;margin-bottom:5px;display:flex;align-items:center;gap:7px;
-  cursor:pointer;user-select:none;padding:2px 0;
+/* ---------- 设置面板（3 个 Tab + 双列栅格） ---------- */
+.tabs{display:flex;gap:2px;padding:0 16px;border-bottom:1px solid var(--line);flex-shrink:0}
+.tab-btn{
+  position:relative;border:none;background:transparent;border-radius:0;
+  padding:9px 14px 10px;font-size:13px;font-weight:500;color:var(--ink3);
 }
-.grp-t:hover{color:var(--brand-d)}
-.grp-t::before{content:'▾';font-size:9px;width:9px;flex-shrink:0;color:var(--ink3)}
-.grp.fold .grp-t::before{content:'▸'}
-.grp-t::after{content:'';flex:1;height:1px;background:var(--line2)}
-.grp.fold > .row{display:none}
-.row{display:flex;align-items:center;gap:9px;padding:2px 0;min-height:25px}
-.row-l{font-size:12.5px;color:var(--ink2);flex-shrink:0;width:80px}
+.tab-btn:hover{background:transparent;color:var(--ink);border-color:transparent}
+.tab-btn.on{color:var(--brand-d);font-weight:700}
+.tab-btn.on::after{
+  content:'';position:absolute;left:12px;right:12px;bottom:-1px;
+  height:2px;background:var(--brand);border-radius:2px;
+}
+.card-bd.set-bd{padding-top:12px}
+.set{display:flex;flex-direction:column;gap:12px}
+.tab-pane{display:none;flex-direction:column;gap:11px}
+.tab-pane.on{display:flex}
+.sec-t{
+  font-size:11px;font-weight:700;color:var(--ink3);letter-spacing:.06em;
+  display:flex;align-items:center;gap:8px;margin-top:2px;
+}
+.sec-t::after{content:'';flex:1;height:1px;background:var(--line2)}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.fld{display:flex;flex-direction:column;gap:5px;min-width:0}
+.fld-l{
+  font-size:12px;color:var(--ink2);font-weight:600;
+  display:flex;align-items:center;gap:6px;
+}
+.fld-hint{font-size:11px;color:var(--ink3);line-height:1.45}
+.fld select,.fld input[type=text],.fld input[type=password],.fld input[type=number]{
+  width:100%;flex:none;min-width:0;
+}
+.fld textarea{
+  width:100%;font-family:var(--mono);font-size:12px;color:var(--ink);
+  border:1px solid var(--line);border-radius:8px;padding:6px 9px;outline:none;
+  resize:vertical;background:#fff;transition:all .13s;
+}
+.fld textarea:hover{border-color:#ccd5e2}
+.fld textarea:focus{border-color:var(--brand);box-shadow:0 0 0 3px var(--brand-soft)}
+.fld .seg{align-self:flex-start}
+
+/* 横向开关卡片 / 开关磁贴 */
+.sw-tile{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:9px 12px;border:1px solid var(--line2);background:#f8fafc;
+  border-radius:10px;min-height:46px;min-width:0;
+}
+.sw-card{
+  display:flex;align-items:center;justify-content:space-between;gap:12px;
+  padding:11px 13px;border:1px solid var(--line);background:#fff;border-radius:11px;
+}
+.sw-tile .st,.sw-card .st{min-width:0}
+.sw-tile .st b{display:block;font-size:12.5px;font-weight:600;color:var(--ink)}
+.sw-tile .st small{display:block;font-size:11px;color:var(--ink3);line-height:1.4;margin-top:1px}
+.sw-card .st b{display:block;font-size:13px;font-weight:600;color:var(--ink)}
+.sw-card .st small{display:block;font-size:11.5px;color:var(--ink3);line-height:1.45;margin-top:1px}
+.sw-cards{display:flex;flex-direction:column;gap:8px}
+.opt-box{
+  border:1px solid var(--line2);background:#fafbfd;border-radius:11px;
+  padding:10px 12px;display:flex;flex-direction:column;gap:9px;
+}
+.row{display:flex;align-items:center;gap:9px;min-height:26px}
+.row-l{font-size:12px;color:var(--ink2);flex-shrink:0;width:72px;font-weight:600}
 .row-c{flex:1;display:flex;align-items:center;gap:7px;flex-wrap:wrap;min-width:0}
 .sw-l{font-size:12px;line-height:1.35}
 
-select,input[type=text],input[type=number]{
+/* ---- 大模型配置卡片（浅灰底聚合） ---- */
+.llm-card{
+  background:#f7f9fc;border:1px solid var(--line2);border-radius:12px;
+  padding:12px 12px 11px;display:flex;flex-direction:column;gap:10px;
+}
+.llm-hd{display:flex;align-items:baseline;gap:8px}
+.llm-hd b{font-size:12.5px;font-weight:700;color:var(--ink)}
+.llm-hd small{font-size:11px;color:var(--ink3)}
+.llm-card .llm-note{font-size:11px;color:var(--ink3);margin-top:3px}
+.key-row{display:flex;align-items:center;gap:7px}
+.key-wrap{position:relative;flex:1;min-width:0;display:flex}
+.key-wrap input{width:100%;padding-right:34px !important}
+.eye-btn{
+  position:absolute;right:4px;top:50%;transform:translateY(-50%);
+  border:none;background:transparent;padding:4px;border-radius:6px;
+  color:var(--ink3);line-height:0;display:flex;align-items:center;justify-content:center;
+}
+.eye-btn:hover{background:#eef1f6;color:var(--ink)}
+.eye-btn svg{width:15px;height:15px;margin:0}
+.eye-btn .eye-off{display:none}
+.eye-btn.on .eye-open{display:none}
+.eye-btn.on .eye-off{display:block}
+.api-row{display:flex;align-items:flex-end;gap:8px}
+.api-row .fld{flex:1;min-width:0}
+.api-test{flex-shrink:0;display:flex;align-items:center}
+.api-test button{padding:6px 14px}
+.llm-msgs{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}
+.llm-msgs .llm-status{margin-left:0}
+.llm-msgs .llm-note{flex-basis:auto;margin-top:0}
+
+/* 格式四等分按钮 */
+.chips.fmts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;width:100%}
+.fmts .chip{padding:8px 0;text-align:center;font-size:12.5px;border-radius:9px}
+.out-row{display:flex;gap:7px;align-items:center}
+.out-row input{flex:1;min-width:0}
+.info-bar{
+  font-size:11.5px;color:#3f5f8f;background:#f0f5fc;border:1px solid #dbe6f5;
+  border-radius:9px;padding:7px 10px;line-height:1.55;
+}
+
+select,input[type=text],input[type=number],input[type=password]{
   font-family:inherit;font-size:12.5px;color:var(--ink);
   border:1px solid var(--line);background:#fff;border-radius:8px;
   padding:5px 9px;outline:none;transition:all .13s;
@@ -286,16 +380,37 @@ input[type=number]{width:76px}
 .chip:hover{border-color:#ccd5e2;color:var(--ink2)}
 .chip.on{background:var(--brand-soft);border-color:#bcd0fb;color:var(--brand-d);font-weight:600}
 
-/* ---------- 底栏 ---------- */
+/* ---------- 底部日志抽屉 ---------- */
+.foot{position:relative;flex-shrink:0}
+.log-drawer{
+  position:absolute;left:0;right:0;bottom:calc(100% + 10px);
+  height:min(330px,46vh);
+  background:var(--card);border-radius:var(--r);box-shadow:var(--sh-h);
+  overflow:hidden;display:flex;flex-direction:column;z-index:40;
+  opacity:0;visibility:hidden;transform:translateY(14px);pointer-events:none;
+  transition:opacity .18s ease,transform .18s ease,visibility .18s;
+}
+.log-drawer.on{opacity:1;visibility:visible;transform:none;pointer-events:auto}
+.log-hd{
+  display:flex;align-items:center;gap:9px;padding:11px 14px 9px;
+  border-bottom:1px solid var(--line2);flex-shrink:0;
+}
+.log-hd h3{font-size:13px;font-weight:700}
+.log-hd .cnt{font-size:11.5px;color:var(--ink3);font-weight:400}
+.log-hd .sp{margin-left:auto}
+.log-bd{flex:1;min-height:0;padding:10px 12px 12px;display:flex}
+.log-bd .logbox{flex:1;height:auto}
+
+/* ---------- 底栏（进度条贴合顶边） ---------- */
 .bottom{
   background:var(--card);border-radius:var(--r) var(--r) 0 0;
   box-shadow:0 -2px 14px rgba(20,30,60,.07);
-  padding:11px 16px 13px;flex-shrink:0;
+  padding:0 16px 11px;flex-shrink:0;position:relative;
 }
-.bar-wrap{position:relative;margin-bottom:11px}
-.bar{height:9px;background:#e8edf4;border-radius:5px;overflow:hidden}
+.bar-wrap{position:relative;margin:0 -16px 8px}
+.bar{height:4px;background:#e8edf4;overflow:hidden}
 .bar i{
-  display:block;height:100%;width:0;border-radius:5px;
+  display:block;height:100%;width:0;
   background:linear-gradient(90deg,#5b85f8,#3b6ef5);
   transition:width .3s cubic-bezier(.4,0,.2,1);
 }
@@ -314,8 +429,8 @@ input[type=number]{width:76px}
 }
 @keyframes barflow{from{background-position:0 0}to{background-position:34px 0}}
 .bar-pct{
-  position:absolute;right:2px;top:-19px;
   font-family:var(--mono);font-size:11.5px;font-weight:600;color:var(--brand-d);
+  margin-left:2px;font-variant-numeric:tabular-nums;
 }
 .bar-pct.done{color:var(--ok)}
 .bar-pct.err{color:var(--err)}
@@ -323,11 +438,21 @@ input[type=number]{width:76px}
   font-family:var(--mono);font-size:11px;color:var(--ink3);
   background:var(--brand-soft);border-radius:5px;padding:1px 7px;
 }
-.b-line{display:flex;align-items:center;gap:12px}
+.b-line{display:flex;align-items:center;gap:12px;padding-top:2px}
 .b-stat{font-size:12.5px;color:var(--ink2);display:flex;align-items:center;gap:8px;min-width:0}
 .b-stat b{color:var(--ink);font-weight:600}
 .b-time{font-family:var(--mono);font-size:11.5px;color:var(--ink3)}
-.b-act{margin-left:auto;display:flex;gap:8px;align-items:center}
+.b-act{margin-left:auto;display:flex;gap:8px;align-items:center;flex-shrink:0}
+.log-btn{
+  position:relative;display:inline-flex;align-items:center;gap:5px;
+  padding:3px 9px;border-radius:7px;font-size:11.5px;font-weight:500;
+  color:var(--ink2);background:#f4f7fb;border:1px solid var(--line2);
+  margin-left:4px;flex-shrink:0;
+}
+.log-btn:hover{background:#eef3fb;border-color:#d5dfec;color:var(--ink)}
+.log-btn.on{background:var(--brand-soft);border-color:#cddcf7;color:var(--brand-d)}
+.log-btn svg{width:12px;height:12px;margin:0}
+.log-btn .log-num{font-size:11px;color:var(--ink3);font-variant-numeric:tabular-nums}
 
 /* ---------- 预览弹层 ---------- */
 .mask{
@@ -368,6 +493,25 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
 .cue-tr{font-size:12.5px;color:var(--brand-d);line-height:1.65;margin-top:3px}
 .cue-lang{display:inline-block;min-width:30px;margin-right:7px;font-size:10.5px;letter-spacing:.5px;color:var(--ink3);vertical-align:1px}
 
+/* 校对文件选择 */
+.pick-item{
+  display:flex;align-items:center;gap:10px;padding:10px 12px;margin:6px 0;
+  border:1px solid var(--line);border-radius:var(--r-s);background:#fbfcfe;
+  cursor:pointer;transition:all .13s;
+}
+.pick-item:hover{background:var(--brand-soft);border-color:#bcd0fb}
+.pick-item .pi-ico{
+  width:26px;height:26px;border-radius:7px;flex-shrink:0;
+  background:#eef3ff;color:var(--brand-d);
+  display:flex;align-items:center;justify-content:center;font-size:10px;font-weight:700;
+}
+.pick-item .pi-main{flex:1;min-width:0}
+.pick-item .pi-name{font-size:13px;font-weight:600;color:var(--ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-item .pi-dir{font-size:11px;color:var(--ink3);margin-top:1px;
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pick-item .pi-go{font-size:11.5px;color:var(--brand-d);flex-shrink:0}
+
 /* ---------- Toast ---------- */
 #toasts{position:fixed;bottom:96px;right:24px;display:flex;flex-direction:column;
   gap:8px;z-index:200;pointer-events:none}
@@ -398,20 +542,19 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
     <div class="top-right">
       <div class="hint" id="envHint"><span class="dot" id="envDot"></span><span id="envTxt">检测环境…</span></div>
       <div class="hint env-warn" id="envWarn" style="display:none"></div>
-      <button class="ghost icon-only" id="btnToggleLog" title="显示/隐藏处理日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span class="badge" id="logBadge" style="display:none"></span></button>
     </div>
   </div>
 
   <div class="main">
 
     <!-- 左：队列 -->
-    <div class="card" style="flex:1.62;min-width:0">
+    <div class="card" style="flex:1;min-width:0">
       <div class="card-hd">
         <h3>队列</h3>
         <span class="cnt" id="qCnt">还没有文件</span>
         <div class="sp"></div>
         <button id="btnAdd">+ 添加文件</button>
-        <button id="btnAddDir">添加文件夹</button>
+        <button id="btnAddDir" title="扫描该文件夹及其子目录中的媒体文件">添加文件夹</button>
         <button class="ghost icon-only" id="btnClear" title="清空队列"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2m3 0v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V6"/></svg></button>
       </div>
       <div class="card-bd" style="display:flex;flex-direction:column;gap:10px">
@@ -426,317 +569,266 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
       </div>
     </div>
 
-    <!-- 右：设置 -->
-    <div class="card" style="flex:1;min-width:300px;max-width:400px">
+    <!-- 右：设置（3 个 Tab + 双列栅格） -->
+    <div class="card" style="flex:1.35;min-width:460px">
       <div class="card-hd">
         <h3>设置</h3>
         <span class="cnt">已自动记住</span>
         <div class="sp"></div>
         <button class="ghost" id="btnResetSet">恢复默认</button>
       </div>
-      <div class="card-bd">
+      <div class="tabs" id="setTabs">
+        <button class="tab-btn on" data-tab="asr">识别与翻译</button>
+        <button class="tab-btn" data-tab="out">输出与成片</button>
+        <button class="tab-btn" data-tab="adv">排版与高级</button>
+      </div>
+      <div class="card-bd set-bd">
         <div class="set">
 
-          <div class="grp" data-grp="asr">
-            <div class="grp-t">识别</div>
-            <div class="row">
-              <div class="row-l">模型</div>
-              <div class="row-c"><select id="sModel">
-                <option value="turbo">turbo · 推荐</option>
-                <option value="large">large · 最准</option>
-                <option value="medium">medium · 均衡</option>
-                <option value="small">small · 最快</option>
-              </select></div>
-            </div>
-            <div class="row">
-              <div class="row-l">语言</div>
-              <div class="row-c"><select id="sLang">
-                <option value="">自动检测</option>
-                <option value="zh" selected>中文</option>
-                <option value="en">英文</option>
-                <option value="ja">日文</option>
-                <option value="ko">韩文</option>
-              </select></div>
-            </div>
-            <div class="row">
-              <div class="row-l">降噪</div>
-              <div class="row-c">
+          <!-- Tab 1：识别与翻译 -->
+          <div class="tab-pane on" data-tab="asr">
+            <div class="sec-t">识别</div>
+            <div class="grid2">
+              <div class="fld">
+                <div class="fld-l">模型</div>
+                <select id="sModel">
+                  <option value="turbo">turbo · 推荐</option>
+                  <option value="large">large · 最准</option>
+                  <option value="medium">medium · 均衡</option>
+                  <option value="small">small · 最快</option>
+                </select>
+              </div>
+              <div class="fld">
+                <div class="fld-l">语言</div>
+                <select id="sLang">
+                  <option value="">自动检测</option>
+                  <option value="zh" selected>中文</option>
+                  <option value="en">英文</option>
+                  <option value="ja">日文</option>
+                  <option value="ko">韩文</option>
+                </select>
+              </div>
+              <div class="sw-tile">
+                <div class="st"><b>降噪</b><small>录音底噪重时开启</small></div>
                 <label class="sw"><input type="checkbox" id="sDenoise"><span></span></label>
-                <span class="sw-l">录音底噪重时开启</span>
               </div>
-            </div>
-          </div>
-
-          <div class="grp fold" data-grp="fixup">
-            <div class="grp-t">识别纠错</div>
-            <div class="row">
-              <div class="row-l">转简体</div>
-              <div class="row-c">
+              <div class="sw-tile">
+                <div class="st"><b>转简体</b><small>繁体自动转简体</small></div>
                 <label class="sw"><input type="checkbox" id="sSimplify" checked><span></span></label>
-                <span class="sw-l">繁体自动转简体</span>
               </div>
             </div>
-            <div class="row">
-              <div class="row-l">提示词</div>
-              <div class="row-c" style="flex-wrap:nowrap">
-                <input type="text" id="sPrompt" placeholder="人名、专有名词，改善识别" style="flex:1;min-width:0;font-size:12px">
-              </div>
+            <div class="fld">
+              <div class="fld-l">提示词</div>
+              <input type="text" id="sPrompt" placeholder="人名、专有名词，改善识别">
             </div>
-            <div class="row" style="align-items:flex-start">
-              <div class="row-l" style="padding-top:5px">纠错表</div>
-              <div class="row-c" style="flex-wrap:nowrap">
-                <textarea id="sFixups" rows="2"
-                  placeholder="错误词=正确词（每行一条）&#10;例：妙翠脚=妙脆角"
-                  style="flex:1;min-width:0;font-size:12px;font-family:var(--mono);resize:vertical;
-                         border:1px solid var(--line);border-radius:8px;padding:5px 9px;outline:none;color:var(--ink)"></textarea>
-              </div>
+            <div class="fld">
+              <div class="fld-l">纠错表</div>
+              <textarea id="sFixups" rows="2"
+                placeholder="错误词=正确词（每行一条）&#10;例：妙翠脚=妙脆角"></textarea>
+              <span class="fld-hint">提示词与纠错表都能改善同音字/专有名词错误；术语表的原词也会自动参与识别。</span>
             </div>
-            <div class="row" style="padding-top:0">
-              <div class="row-l"></div>
-              <div class="row-c">
-                <span style="font-size:11px;color:var(--ink3);line-height:1.5">
-                  提示词与纠错表都能改善同音字/专有名词错误。<br>
-                  术语表的原词也会自动参与识别。
-                </span>
-              </div>
-            </div>
-          </div>
 
-          <div class="grp" data-grp="translate">
-            <div class="grp-t">翻译</div>
-            <div class="row">
-              <div class="row-l">生成译文</div>
-              <div class="row-c">
+            <div class="sec-t">翻译</div>
+            <div class="grid2">
+              <div class="sw-tile">
+                <div class="st"><b>生成译文</b><small>翻成其他语言</small></div>
                 <label class="sw"><input type="checkbox" id="sTr" checked><span></span></label>
-                <span class="sw-l">翻成其他语言</span>
               </div>
-            </div>
-            <div class="row" id="rowTgt">
-              <div class="row-l">目标语言</div>
-              <div class="row-c"><select id="sTgt">
-                <option value="en" selected>英文</option>
-                <option value="zh">中文</option>
-                <option value="ja">日文</option>
-                <option value="ko">韩文</option>
-                <option value="fr">法文</option>
-                <option value="de">德文</option>
-                <option value="es">西班牙文</option>
-                <option value="ru">俄文</option>
-              </select></div>
-            </div>
-            <div class="row" id="rowBi">
-              <div class="row-l">双语字幕</div>
-              <div class="row-c">
-                <label class="sw"><input type="checkbox" id="sBi"><span></span></label>
-                <span class="sw-l">原文+译文同屏</span>
-              </div>
-            </div>
-            <div class="row" id="rowBe">
-              <div class="row-l">翻译引擎</div>
-              <div class="row-c">
+              <div class="fld" id="rowBe">
+                <div class="fld-l">翻译引擎</div>
                 <div class="seg" id="segBackend">
                   <button data-v="auto" class="on">自动</button>
                   <button data-v="offline">离线</button>
                   <button data-v="llm">大模型</button>
                 </div>
               </div>
+              <div class="fld" id="rowTgt">
+                <div class="fld-l">目标语言</div>
+                <select id="sTgt">
+                  <option value="en" selected>英文</option>
+                  <option value="zh">中文</option>
+                  <option value="ja">日文</option>
+                  <option value="ko">韩文</option>
+                  <option value="fr">法文</option>
+                  <option value="de">德文</option>
+                  <option value="es">西班牙文</option>
+                  <option value="ru">俄文</option>
+                </select>
+              </div>
+              <div class="sw-tile" id="rowBi">
+                <div class="st"><b>双语字幕</b><small>原文 + 译文同屏</small></div>
+                <label class="sw"><input type="checkbox" id="sBi"><span></span></label>
+              </div>
             </div>
 
-            <!-- 大模型配置 -->
-            <div class="row" id="rowApi" style="display:none">
-              <div class="row-l">服务商</div>
-              <div class="row-c">
-                <select id="sProvider" style="width:210px;flex:0 0 auto"></select>
-                <span class="llm-note" id="providerNote"></span>
+            <!-- 大模型配置卡片（浅灰底聚合） -->
+            <div class="llm-card">
+              <div class="llm-hd"><b>大模型配置</b><small>用于翻译 / 语义断句 / 纠错，Key 只保存在本机</small></div>
+              <div class="grid2" id="rowApi">
+                <div class="fld">
+                  <div class="fld-l">服务商</div>
+                  <select id="sProvider"></select>
+                  <span class="llm-note" id="providerNote"></span>
+                </div>
+                <div class="fld" id="rowApiModel">
+                  <div class="fld-l">模型</div>
+                  <input type="text" id="sLlmModel" placeholder="deepseek-chat">
+                </div>
               </div>
-            </div>
-            <div class="row" id="rowApiKey" style="display:none">
-              <div class="row-l">API Key</div>
-              <div class="row-c">
-                <input type="password" id="sApiKey" placeholder="sk-…" style="flex:1">
-                <button class="mini" id="btnToggleKey" title="显示/隐藏">👁</button>
-                <button class="mini" id="btnGetKey" style="display:none">去申请</button>
+              <div class="fld" id="rowApiKey">
+                <div class="fld-l">API Key</div>
+                <div class="key-row">
+                  <div class="key-wrap">
+                    <input type="password" id="sApiKey" placeholder="sk-…" autocomplete="off">
+                    <button type="button" class="eye-btn" id="btnToggleKey" title="显示/隐藏 API Key">
+                      <svg class="eye-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+                      <svg class="eye-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M17.94 17.94A10.9 10.9 0 0 1 12 20C5 20 1 12 1 12a20.3 20.3 0 0 1 5.06-5.94M9.9 4.24A10.9 10.9 0 0 1 12 4c7 0 11 8 11 8a20.3 20.3 0 0 1-3.16 4.19"/><path d="M1 1l22 22"/></svg>
+                    </button>
+                  </div>
+                  <button class="mini" id="btnGetKey" style="display:none">去申请</button>
+                </div>
               </div>
-            </div>
-            <div class="row" id="rowApiModel" style="display:none">
-              <div class="row-l">模型</div>
-              <div class="row-c">
-                <input type="text" id="sLlmModel" placeholder="deepseek-chat" style="flex:1">
+              <div class="api-row" id="rowApiBase">
+                <div class="fld">
+                  <div class="fld-l">接口地址</div>
+                  <input type="text" id="sApiBase" placeholder="https://api.deepseek.com/v1"
+                         style="font-size:12px;font-family:var(--mono)">
+                </div>
+                <div class="api-test" id="rowApiTest">
+                  <button class="mini primary" id="btnTestLlm">测试连接</button>
+                </div>
               </div>
-            </div>
-            <div class="row" id="rowApiBase" style="display:none">
-              <div class="row-l">接口地址</div>
-              <div class="row-c">
-                <input type="text" id="sApiBase" placeholder="https://api.deepseek.com/v1"
-                       style="flex:1;font-size:12px;font-family:var(--mono)">
-              </div>
-            </div>
-            <div class="row" id="rowApiTest" style="display:none">
-              <div class="row-l"></div>
-              <div class="row-c">
-                <button class="mini primary" id="btnTestLlm">测试连接</button>
+              <div class="llm-msgs" id="rowApiEnv">
                 <span class="llm-status" id="llmStatus"></span>
-              </div>
-            </div>
-            <div class="row" id="rowApiEnv" style="display:none">
-              <div class="row-l"></div>
-              <div class="row-c">
                 <span class="llm-note" id="envNote"></span>
               </div>
-            </div>
-            <div class="row" id="rowGloss">
-              <div class="row-l">术语表</div>
-              <div class="row-c" style="flex-wrap:nowrap">
+              <div class="fld" id="rowGloss">
+                <div class="fld-l">术语表</div>
                 <input type="text" id="sGloss" placeholder="男主=the male lead; 女主=the female lead"
-                       style="flex:1;min-width:0;font-size:12px" title="每行一条，格式：原词=译词">
+                       style="font-size:12px" title="每行一条，格式：原词=译词">
               </div>
             </div>
           </div>
 
-          <div class="grp fold" data-grp="output">
-            <div class="grp-t">输出</div>
-            <div class="row">
-              <div class="row-l">格式</div>
-              <div class="row-c"><div class="chips" id="chipsFmt">
+          <!-- Tab 2：输出与成片 -->
+          <div class="tab-pane" data-tab="out">
+            <div class="sec-t">输出</div>
+            <div class="fld">
+              <div class="fld-l">字幕格式</div>
+              <div class="chips fmts" id="chipsFmt">
                 <span class="chip on" data-v="srt">SRT</span>
                 <span class="chip" data-v="vtt">VTT</span>
                 <span class="chip" data-v="ass">ASS</span>
                 <span class="chip" data-v="txt">TXT</span>
-              </div></div>
+              </div>
             </div>
-            <div class="row">
-              <div class="row-l">保存到</div>
-              <div class="row-c">
-                <input type="text" id="sOut" placeholder="默认：与视频同目录" style="flex:1;min-width:0">
+            <div class="fld">
+              <div class="fld-l">保存到</div>
+              <div class="out-row">
+                <input type="text" id="sOut" placeholder="默认：与视频同目录">
                 <button class="icon-only" id="btnPickOut" title="选择目录"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
               </div>
             </div>
-          </div>
 
-          <div class="grp fold" data-grp="final">
-            <div class="grp-t">成片</div>
-            <div class="row">
-              <div class="row-l">烧录字幕</div>
-              <div class="row-c">
+            <div class="sec-t">成片</div>
+            <div class="sw-cards">
+              <div class="sw-card">
+                <div class="st"><b>烧录字幕</b><small>字幕压进画面，任何播放器 / 平台都能直接看；有译文时默认中英双语同屏（输出 .hardburn.mp4，需重编码）</small></div>
                 <label class="sw"><input type="checkbox" id="sBurn"><span></span></label>
-                <span class="sw-l">字幕压进画面<br><small style="color:var(--ink3)">发抖音/视频号用，有双语则烧双语</small></span>
               </div>
-            </div>
-            <div class="row">
-              <div class="row-l">多轨封装</div>
-              <div class="row-c">
+              <div class="sw-card">
+                <div class="st"><b>多轨封装</b><small>字幕作为独立轨道封装进 MKV，画质无损；默认「中英双语」轨，另有中文 / English 可切换（需播放器支持软字幕）</small></div>
                 <label class="sw"><input type="checkbox" id="sMux"><span></span></label>
-                <span class="sw-l">各语言一条轨，播放器可切换<br><small style="color:var(--ink3)">输出 MKV，画质无损</small></span>
               </div>
-            </div>
-          </div>
-
-          <div class="grp fold" data-grp="desub">
-            <div class="grp-t">原字幕处理</div>
-            <div class="row">
-              <div class="row-l">去除原字幕</div>
-              <div class="row-c">
+              <div class="sw-card">
+                <div class="st"><b>去除原字幕</b><small>遮盖视频里已烧录的字幕，避免新老字幕重叠</small></div>
                 <label class="sw"><input type="checkbox" id="sDesub"><span></span></label>
-                <span class="sw-l">遮盖视频里已烧录的字幕<br>
-                  <small style="color:var(--ink3)">避免新老字幕重叠</small></span>
               </div>
             </div>
-            <div class="row" id="rowDesubOpt" style="display:none">
-              <div class="row-l">位置</div>
-              <div class="row-c">
-                <div class="seg" id="segDesubPos">
-                  <button data-v="auto" class="on">自动检测</button>
-                  <button data-v="bottom">底部预设</button>
-                  <button data-v="manual">手动指定</button>
+
+            <div class="opt-box" id="desubBox" style="display:none">
+              <div class="row" id="rowDesubOpt" style="display:none">
+                <div class="row-l">位置</div>
+                <div class="row-c">
+                  <div class="seg" id="segDesubPos">
+                    <button data-v="auto" class="on">自动检测</button>
+                    <button data-v="bottom">底部预设</button>
+                    <button data-v="manual">手动指定</button>
+                  </div>
                 </div>
               </div>
-            </div>
-            <div class="row" id="rowDesubManual" style="display:none">
-              <div class="row-l">区域</div>
-              <div class="row-c">
-                <input type="text" id="sDesubRegion" placeholder="x,y,w,h 例如 14,874,691,68"
-                       style="flex:1;min-width:0;font-family:var(--mono);font-size:11.5px">
-                <button id="btnDetectRegion" title="自动检测并填入">检测</button>
+              <div class="row" id="rowDesubManual" style="display:none">
+                <div class="row-l">区域</div>
+                <div class="row-c">
+                  <input type="text" id="sDesubRegion" placeholder="x,y,w,h 例如 14,874,691,68"
+                         style="flex:1;min-width:0;font-family:var(--mono);font-size:11.5px">
+                  <button id="btnDetectRegion" title="自动检测并填入">检测</button>
+                </div>
               </div>
-            </div>
-            <div class="row" id="rowDesubMethod" style="display:none">
-              <div class="row-l">遮盖方式</div>
-              <div class="row-c">
-                <select id="sDesubMethod">
-                  <option value="blur" selected>模糊（推荐，最自然）</option>
-                  <option value="pixelate">马赛克（最彻底）</option>
-                </select>
+              <div class="row" id="rowDesubMethod" style="display:none">
+                <div class="row-l">遮盖方式</div>
+                <div class="row-c">
+                  <select id="sDesubMethod">
+                    <option value="blur" selected>模糊（推荐，最自然）</option>
+                    <option value="pixelate">马赛克（最彻底）</option>
+                  </select>
+                </div>
               </div>
-            </div>
-            <div class="row" id="rowDesubOnly" style="display:none">
-              <div class="row-l">输出方式</div>
-              <div class="row-c">
+              <div class="sw-tile" id="rowDesubOnly" style="display:none">
+                <div class="st"><b>只输出干净视频</b><small>不生成字幕，配合 srt 软字幕使用，画质无损</small></div>
                 <label class="sw"><input type="checkbox" id="sDesubOnly"><span></span></label>
-                <span class="sw-l">只输出干净视频（不生成字幕）<br>
-                  <small style="color:var(--ink3)">配合 srt 软字幕使用，画质无损</small></span>
               </div>
             </div>
           </div>
 
-          <div class="grp fold" data-grp="layout">
-            <div class="grp-t">排版</div>
-            <div class="row">
-              <div class="row-l">每行字数</div>
-              <div class="row-c">
+          <!-- Tab 3：排版与高级 -->
+          <div class="tab-pane" data-tab="adv">
+            <div class="sec-t">排版</div>
+            <div class="grid2">
+              <div class="fld">
+                <div class="fld-l">每行字数</div>
                 <input type="number" id="sChars" value="21" min="6" max="40">
-                <span style="font-size:11.5px;color:var(--ink3)">汉字，超出自动折行</span>
+                <span class="fld-hint">汉字，超出自动折行</span>
               </div>
-            </div>
-            <div class="row">
-              <div class="row-l">单条时长</div>
-              <div class="row-c">
+              <div class="fld">
+                <div class="fld-l">单条时长（秒）</div>
                 <input type="number" id="sDur" value="7" min="1" max="20" step="0.5">
-                <span style="font-size:11.5px;color:var(--ink3)">秒，超出强制断开</span>
+                <span class="fld-hint">秒，超出强制断开</span>
               </div>
             </div>
-            <div class="row">
-              <div class="row-l">语义断句</div>
-              <div class="row-c">
-                <label class="sw"><input type="checkbox" id="sSemantic"><span></span></label>
-                <span class="sw-l">用大模型按语义分句（需配 API Key）</span>
-              </div>
+            <div class="sw-card">
+              <div class="st"><b>语义断句</b><small>用大模型按语义分句（需配 API Key）</small></div>
+              <label class="sw"><input type="checkbox" id="sSemantic"><span></span></label>
             </div>
-          </div>
 
-          <div class="grp fold" data-grp="advanced">
-            <div class="grp-t">高级</div>
-            <div class="row">
-              <div class="row-l">搜索宽度</div>
-              <div class="row-c"><select id="sBeam" title="束搜索宽度：1 最快，5 最准">
+            <div class="sec-t">高级</div>
+            <div class="fld">
+              <div class="fld-l">搜索宽度</div>
+              <select id="sBeam" title="束搜索宽度：1 最快，5 最准">
                 <option value="1">1 · 极速（质量略降）</option>
                 <option value="2" selected>2 · 推荐（快一倍，质量几乎不变）</option>
                 <option value="5">5 · 最准（慢，疑难音频用）</option>
-              </select></div>
+              </select>
             </div>
-            <div class="row" style="padding-top:0">
-              <div class="row-l"></div>
-              <div class="row-c">
-                <span style="font-size:11px;color:var(--ink3);line-height:1.5">
-                  想再快一点：模型选 small、搜索宽度选 1、精度选 int8、关掉语义断句。
-                </span>
+            <div class="info-bar">想再快一点：模型选 small、搜索宽度选 1、精度选 int8、关掉语义断句。</div>
+            <div class="grid2">
+              <div class="fld">
+                <div class="fld-l">模型精度</div>
+                <select id="sCompute">
+                  <option value="auto" selected>自动（按显卡架构）</option>
+                  <option value="float32">float32</option>
+                  <option value="float16">float16</option>
+                  <option value="int8">int8</option>
+                </select>
               </div>
-            </div>
-            <div class="row">
-              <div class="row-l">模型精度</div>
-              <div class="row-c"><select id="sCompute">
-                <option value="auto" selected>自动（按显卡架构）</option>
-                <option value="float32">float32</option>
-                <option value="float16">float16</option>
-                <option value="int8">int8</option>
-              </select></div>
-            </div>
-            <div class="row">
-              <div class="row-l">推理设备</div>
-              <div class="row-c"><select id="sDevice">
-                <option value="auto" selected>自动</option>
-                <option value="cuda">GPU</option>
-                <option value="cpu">CPU</option>
-              </select></div>
+              <div class="fld">
+                <div class="fld-l">推理设备</div>
+                <select id="sDevice">
+                  <option value="auto" selected>自动</option>
+                  <option value="cuda">GPU</option>
+                  <option value="cpu">CPU</option>
+                </select>
+              </div>
             </div>
           </div>
 
@@ -744,9 +836,13 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
       </div>
     </div>
 
-    <!-- 右：处理日志 -->
-    <div class="card" id="logCard" style="flex:0 0 330px;min-width:0">
-      <div class="card-hd">
+  </div>
+
+  <!-- 底部区域：日志抽屉 + 统一状态栏 -->
+  <div class="foot">
+    <!-- 处理日志（底部抽屉，默认收起） -->
+    <div class="log-drawer" id="logDrawer">
+      <div class="log-hd">
         <h3>处理日志</h3>
         <span class="cnt" id="logCnt">暂无</span>
         <div class="sp"></div>
@@ -755,39 +851,45 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
         </label>
         <button class="ghost icon-only" id="btnLogCopy" title="复制全部日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg></button>
         <button class="ghost icon-only" id="btnLogClear" title="清空日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+        <button class="ghost icon-only" id="btnLogFold" title="收起日志"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
-      <div class="card-bd" style="padding:0 12px 12px">
+      <div class="log-bd">
         <div class="logbox" id="logBox"></div>
       </div>
     </div>
-  </div>
 
-  <!-- 底栏 -->
-  <div class="bottom">
-    <div class="bar-wrap">
-      <span class="bar-pct" id="barPct">0%</span>
-      <div class="bar idle" id="bar"><i id="barI"></i></div>
-    </div>
-    <div class="b-line">
-      <div class="b-stat">
-        <span class="b-stage" id="bStage">就绪</span>
-        <span id="stText">准备就绪</span>
-        <span class="b-time" id="stTime"></span>
+    <div class="bottom">
+      <div class="bar-wrap">
+        <div class="bar idle" id="bar"><i id="barI"></i></div>
       </div>
-      <div class="b-act">
-        <button id="btnOpenOut" style="display:none">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>打开输出目录
-        </button>
-        <button id="btnPreview" style="display:none">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>预览字幕
-        </button>
-        <button id="btnReview">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>校对字幕
-        </button>
-        <button id="btnCancel" class="danger" style="display:none">停止</button>
-        <button id="btnRun" class="primary">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-14 9V3z"/></svg>开始生成
-        </button>
+      <div class="b-line">
+        <div class="b-stat">
+          <span class="b-stage" id="bStage">就绪</span>
+          <span id="stText">准备就绪</span>
+          <span class="b-time" id="stTime"></span>
+          <span class="bar-pct" id="barPct">0%</span>
+          <button class="log-btn" id="btnToggleLog" title="展开处理日志">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+            <span>处理日志</span>
+            <span class="log-num" id="logNum">(0)</span>
+            <span class="badge" id="logBadge" style="display:none"></span>
+          </button>
+        </div>
+        <div class="b-act">
+          <button id="btnOpenOut" style="display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>打开输出目录
+          </button>
+          <button id="btnPreview" style="display:none">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>预览字幕
+          </button>
+          <button id="btnReview">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>校对字幕
+          </button>
+          <button id="btnCancel" class="danger" style="display:none">停止</button>
+          <button id="btnRun" class="primary">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 3l14 9-14 9V3z"/></svg>开始生成
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -823,6 +925,20 @@ button.primary.danger:hover{background:linear-gradient(180deg,#d43a40,#c0262b);c
   </div>
 </div>
 
+<!-- 校对文件选择弹层（批量生成后，从已完成文件里挑一条进入工作台） -->
+<div class="mask" id="pickMask">
+  <div class="modal pick">
+    <div class="modal-hd">
+      <h3>选择要校对的字幕</h3>
+      <span class="cnt" id="pickCnt" style="font-size:11.5px;color:var(--ink3)"></span>
+      <div class="sp" style="margin-left:auto"></div>
+      <button class="ghost icon-only" id="pickClose" title="取消"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 6L6 18M6 6l12 12"/></svg></button>
+    </div>
+    <div class="modal-bd" id="pickList"></div>
+    <div class="modal-ft"><button id="pickCancel">取消</button></div>
+  </div>
+</div>
+
 <div id="toasts"></div>
 <input type="file" id="fpick" multiple accept="video/*,audio/*">
 
@@ -849,6 +965,8 @@ const S = {
   preview: [],        // 最近一次的字幕预览
   outDir: '',
   settings: {},       // 持久化设置
+  // pywebview 原生 DOM drop 通道是否可用（能拿到真实路径，见 gui_main._bind_native_drop）
+  nativeDrop: false,
 };
 
 let seq = 0;          // 拖拽排序用的稳定 id
@@ -920,18 +1038,22 @@ function logLine(msg, level='info', title='') {
   if (errs) label += ` · ${errs} 错误`;
   else if (warns) label += ` · ${warns} 警告`;
   $('#logCnt').textContent = label;
+  const numEl = $('#logNum');
+  if (numEl) numEl.textContent = `(${logState.items.length})`;
 
   if ($('#logAuto').checked) box.scrollTop = box.scrollHeight;
 
-  // 日志面板收起时，把新错误挂到按钮角标上——否则错误全被藏起来，
+  // 日志抽屉收起时，把新错误挂到按钮角标上——否则错误全被藏起来，
   // 用户只能靠任务失败时的那一条 toast 猜发生了什么。
-  if (level === 'err') {
-    const card = $('#logCard');
-    if (card && card.style.display === 'none') {
-      errBadge++;
-      updateLogBadge();
-    }
+  if (level === 'err' && !isLogOpen()) {
+    errBadge++;
+    updateLogBadge();
   }
+}
+
+function isLogOpen() {
+  const drawer = $('#logDrawer');
+  return !!(drawer && drawer.classList.contains('on'));
 }
 
 function updateLogBadge() {
@@ -940,8 +1062,8 @@ function updateLogBadge() {
   el.textContent = errBadge > 99 ? '99+' : String(errBadge);
   el.style.display = errBadge ? '' : 'none';
   const btn = $('#btnToggleLog');
-  if (btn && $('#logCard').style.display === 'none') {
-    btn.title = errBadge ? `显示处理日志（${errBadge} 条新错误）` : '显示处理日志';
+  if (btn && !isLogOpen()) {
+    btn.title = errBadge ? `展开处理日志（${errBadge} 条新错误）` : '展开处理日志';
   }
 }
 
@@ -950,6 +1072,8 @@ function clearLog() {
   box.innerHTML = '<div class="lg-empty">尚未开始处理<br>点击右下角「开始生成」后，这里会显示详细过程</div>';
   logState.items = [];
   $('#logCnt').textContent = '暂无';
+  const numEl = $('#logNum');
+  if (numEl) numEl.textContent = '(0)';
   errBadge = 0;
   updateLogBadge();
 }
@@ -975,22 +1099,36 @@ function initLog() {
   $('#btnLogClear').onclick = clearLog;
   $('#btnLogCopy').onclick = copyLog;
   $('#btnToggleLog').onclick = () => toggleLog();
+  const fold = $('#btnLogFold');
+  if (fold) fold.onclick = () => toggleLog(false);
+  // 点击抽屉外部收起（在状态栏按钮上时由按钮自己切换，避免刚展开又收起）
+  document.addEventListener('mousedown', (e) => {
+    if (!isLogOpen()) return;
+    const t = e.target;
+    if (t && t.closest && (t.closest('#logDrawer') || t.closest('#btnToggleLog'))) return;
+    toggleLog(false);
+  });
 }
 
 function toggleLog(force) {
-  const card = $('#logCard');
-  const hidden = force === undefined ? card.style.display !== 'none' : !force;
-  card.style.display = hidden ? 'none' : '';
+  const drawer = $('#logDrawer');
+  if (!drawer) return;
+  const open = force === undefined ? !drawer.classList.contains('on') : !!force;
+  drawer.classList.toggle('on', open);
   const btn = $('#btnToggleLog');
-  btn.style.color = hidden ? 'var(--ink3)' : 'var(--brand)';
-  if (hidden) {
-    btn.title = errBadge ? `显示处理日志（${errBadge} 条新错误）` : '显示处理日志';
-  } else {
-    btn.title = '隐藏处理日志';
+  if (btn) {
+    btn.classList.toggle('on', open);
+    btn.title = open
+      ? '收起处理日志'
+      : (errBadge ? `展开处理日志（${errBadge} 条新错误）` : '展开处理日志');
+  }
+  if (open) {
     errBadge = 0;      // 展开即已读
     updateLogBadge();
+    const box = $('#logBox');
+    if (box && $('#logAuto') && $('#logAuto').checked) box.scrollTop = box.scrollHeight;
   }
-  try { localStorage.setItem('subgen_log_hidden', hidden ? '1' : '0'); } catch (e) {}
+  try { localStorage.setItem('subgen_log_open', open ? '1' : '0'); } catch (e) {}
 }
 
 // ---------- 提示 ----------
@@ -1050,6 +1188,16 @@ const fmtClock = (s) => {
   return m+':'+String(r).padStart(2,'0');
 };
 const baseName = (p) => p.replace(/\\/g,'/').split('/').pop();
+const normalizeDir = (p) => String(p||'').replace(/\\/g,'/').replace(/\/+$/,'').toLowerCase();
+const dirOf = (p) => String(p||'').replace(/\\/g,'/').replace(/\/[^/]*$/,'').replace(/\/+$/,'').toLowerCase();
+// 相对扫描根目录的子目录；根目录直属文件返回空串
+const relDir = (p, root) => {
+  if (!root || !p) return '';
+  const d = dirOf(p), r = normalizeDir(root);
+  if (!d || d === r) return '';
+  // 不在该根目录下（例如拖放混进来的文件）：不显示，免得甩一长串绝对路径
+  return d.startsWith(r + '/') ? d.slice(r.length + 1) : '';
+};
 const extOf = (p) => { const m = p.match(/\.[^.\\/]+$/); return m ? m[0].toLowerCase() : ''; };
 const isMedia = (p) => ALL_EXT.includes(extOf(p));
 
@@ -1076,6 +1224,9 @@ function renderQueue() {
       ? `<div class="q-prog"><i style="width:${Math.round(f.progress*100)}%"></i></div>` : '';
     const dur = f.duration ? `<span class="sep">·</span>${fmtDur(f.duration)}` : '';
     const sz  = f.size ? `<span class="sep">·</span>${fmtSize(f.size)}` : '';
+    // 递归扫描进来的文件带 rel（相对扫描根目录的子目录），同名文件靠它区分
+    const dir = f.rel
+      ? `<div class="q-dir" title="来自子目录：${escapeHtml(f.rel)}">📁 ${escapeHtml(f.rel)}</div>` : '';
     const err = st==='fail' && f.errorMsg
       ? `<div class="q-sub" style="color:var(--err);margin-top:3px">${escapeHtml(f.errorMsg)}</div>` : '';
     return `<div class="qrow ${cls}" draggable="${!S.running}" data-id="${f.id}">
@@ -1083,10 +1234,12 @@ function renderQueue() {
       <div class="q-ico">${(f.ext||'').replace('.','').toUpperCase().slice(0,4)||'?'}</div>
       <div class="q-main">
         <div class="q-name" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</div>
+        ${dir}
         <div class="q-sub">${tagCls?`<span class="q-tag ${tagCls}">${label}</span>`:label}${dur}${sz}</div>
         ${err}${prog}
       </div>
       ${st==='done'?`<button class="q-pv" data-pv="${f.id}" title="预览这条的字幕">预览</button>
+      <button class="q-rv" data-rv="${f.id}" title="校对这条字幕（打开工作台）">校对</button>
       <button class="q-re" data-re="${f.id}" title="按当前设置重新生成（覆盖原字幕）" ${S.running?'disabled':''}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 11a8 8 0 1 0-2.3 5.7M20 5v6h-6"/></svg>
       </button>`:''}
@@ -1112,6 +1265,14 @@ function bindQueueEvents() {
       const id = +b.dataset.del;
       S.queue = S.queue.filter(f => f.id !== id);
       renderQueue();
+    };
+  });
+  // 已完成行的直接校对入口（一步打开工作台，不用先预览再点样式预览）
+  $$('#qList [data-rv]').forEach(b => {
+    b.onclick = (e) => {
+      e.stopPropagation();
+      const f = S.queue.find(x => x.id === +b.dataset.rv);
+      if (f) reviewGate(() => reviewFile(f));
     };
   });
   // 重新生成 / 重试（已完成行与失败行共用）
@@ -1178,7 +1339,8 @@ function updateRunBtn() {
 }
 
 // ---------- 添加文件 ----------
-async function addPaths(paths) {
+async function addPaths(paths, opts) {
+  const root = opts && opts.root ? opts.root : '';
   const valid = paths.filter(isMedia);
   const skipped = paths.length - valid.length;
   if (!valid.length) {
@@ -1193,6 +1355,7 @@ async function addPaths(paths) {
   for (const p of fresh) {
     S.queue.push({
       id: ++seq, path: p, name: baseName(p), ext: extOf(p),
+      rel: relDir(p, root), root: root || '',
       size: 0, duration: 0, status: 'idle', progress: null, msg: '',
     });
   }
@@ -1218,20 +1381,28 @@ async function addPaths(paths) {
 function initDrop() {
   const drop = $('#drop');
   const stop = (e) => { e.preventDefault(); e.stopPropagation(); };
+  // drop 的落点必须让事件冒泡到 document：pywebview 的拖放监听挂在 document 上，
+  // 只有它收到事件才会触发 WebView2 的 FilesDropped 通道把真实路径回传给 Python。
+  // stopPropagation 会把事件拦死在 #drop 上，原生通道拿不到路径，所以原生可用时
+  // 这里只 preventDefault（阻止浏览器默认打开文件），不拦冒泡。
+  const stopDrop = (e) => { e.preventDefault(); if (!S.nativeDrop) e.stopPropagation(); };
   ['dragenter','dragover'].forEach(ev => {
     drop.addEventListener(ev, (e) => { stop(e); drop.classList.add('on'); });
   });
   ['dragleave','drop'].forEach(ev => {
     drop.addEventListener(ev, (e) => {
-      stop(e);
+      if (ev === 'dragleave') stop(e); else stopDrop(e);
       if (ev === 'dragleave' && drop.contains(e.relatedTarget)) return;
       drop.classList.remove('on');
     });
   });
   drop.addEventListener('drop', async (e) => {
+    // 原生通道可用：真实路径稍后由 Python 侧经 onDroppedPaths 推来，
+    // 这里不能再走 resolve_dropped 兜底（按文件名瞎找，找不到就误报错误）
+    if (S.nativeDrop) return;
     const files = Array.from(e.dataTransfer.files || []);
     if (files.length) {
-      // pywebview 下拿不到完整路径，改用 Python 侧解析文件名
+      // 旧版 pywebview：拿不到完整路径，改用 Python 侧解析文件名
       const names = files.map(f => f.name);
       const got = await window.pywebview.api.resolve_dropped(names);
       if (got && got.paths && got.paths.length) addPaths(got.paths);
@@ -1244,7 +1415,8 @@ function initDrop() {
   // 整页也接受拖放
   document.addEventListener('dragover', stop);
   document.addEventListener('drop', (e) => {
-    stop(e);
+    e.preventDefault();
+    if (!S.nativeDrop) e.stopPropagation();
     drop.dispatchEvent(new DragEvent('drop', { dataTransfer: e.dataTransfer }));
   });
 
@@ -1265,8 +1437,14 @@ async function pickDir() {
     const r = await window.pywebview.api.pick_folder();
     if (r) {
       const files = await window.pywebview.api.list_media(r);
-      if (files && files.length) addPaths(files);
-      else toast('该目录下没有找到媒体文件', 'err');
+      if (files && files.length){
+        addPaths(files, { root: r });
+        const sub = files.filter(p => dirOf(p) !== normalizeDir(r)).length;
+        toast(`已扫描 ${baseName(normalizeDir(r))}` +
+              (sub ? `（含 ${sub} 个子目录文件）` : '') +
+              `，找到 ${files.length} 个媒体文件`, 'ok');
+      }
+      else toast('该目录及其子目录下没有找到媒体文件', 'err');
     }
   } catch (e) { toast('选择目录失败：' + e, 'err'); }
 }
@@ -1317,12 +1495,18 @@ function collectSettings() {
 }
 
 let saveTimer = null;
+// 用户是否在 api 就绪前就动过设置：boot 恢复配置时据此避免把用户刚点的选项覆盖回去
+let settingsTouched = false;
 function saveSettings() {
+  settingsTouched = true;
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     const s = collectSettings();
     S.settings = s;
-    window.pywebview.api.save_settings(s).catch(()=>{});
+    const api = window.pywebview && window.pywebview.api;
+    // api 还没注入（启动初期）：本次不落盘，boot 拿到 api 后会补存
+    if (!api || typeof api.save_settings !== 'function') return;
+    api.save_settings(s).catch(()=>{});
   }, 350);
 }
 
@@ -1376,6 +1560,8 @@ function applySettings(s) {
 
 function syncDesubRows(){
   const on = $('#sDesub') && $('#sDesub').checked;
+  const db = $('#desubBox');
+  if (db) db.style.display = on ? '' : 'none';
   ['rowDesubOpt','rowDesubMethod','rowDesubOnly'].forEach(id => {
     const el = $('#' + id); if (el) el.style.display = on ? '' : 'none';
   });
@@ -1517,24 +1703,24 @@ async function testLlm() {
   }
 }
 
+function initTabs(){
+  const tabs = $$('#setTabs .tab-btn');
+  const panes = $$('.tab-pane');
+  if (!tabs.length) return;
+  const show = (name, persist) => {
+    if (!tabs.some(b => b.dataset.tab === name)) name = 'asr';
+    tabs.forEach(b => b.classList.toggle('on', b.dataset.tab === name));
+    panes.forEach(p => p.classList.toggle('on', p.dataset.tab === name));
+    if (persist) { try { localStorage.setItem('subgen_set_tab', name); } catch (e) {} }
+  };
+  tabs.forEach(b => { b.onclick = () => show(b.dataset.tab, true); });
+  let saved = 'asr';
+  try { saved = localStorage.getItem('subgen_set_tab') || 'asr'; } catch (e) {}
+  show(saved, false);
+}
+
 function initSettings() {
-  // 分组折叠：记住上次展开状态，避免每次都在窄侧栏里翻找高级选项
-  $$('.grp').forEach(g => {
-    const key = g.dataset.grp;
-    if (!key) return;
-    try {
-      const saved = localStorage.getItem('subgen_grp_' + key);
-      if (saved !== null) g.classList.toggle('fold', saved === '1');
-    } catch (e) {}
-    const title = g.querySelector('.grp-t');
-    if (!title) return;
-    title.title = '点击展开/收起这一组';
-    title.onclick = () => {
-      g.classList.toggle('fold');
-      try { localStorage.setItem('subgen_grp_' + key, g.classList.contains('fold') ? '1' : '0'); }
-      catch (e) {}
-    };
-  });
+  initTabs();
 
   SET_KEYS.forEach(id => {
     const el = $('#'+id);
@@ -1586,13 +1772,16 @@ function initSettings() {
     const tk = $('#btnToggleKey');
     if (tk) tk.onclick = () => {
       const el = $('#sApiKey');
-      el.type = el.type === 'password' ? 'text' : 'password';
-      tk.textContent = el.type === 'password' ? '👁' : '🙈';
+      const show = el.type === 'password';
+      el.type = show ? 'text' : 'password';
+      tk.classList.toggle('on', show);
+      tk.title = show ? '隐藏 API Key' : '显示 API Key';
     };
     const gk = $('#btnGetKey');
     if (gk) gk.onclick = () => {
       const u = gk.dataset.url;
-      if (u) window.pywebview.api.open_url(u);
+      const api = window.pywebview && window.pywebview.api;
+      if (u && api && api.open_url) api.open_url(u);
     };
     const tl = $('#btnTestLlm');
     if (tl) tl.onclick = testLlm;
@@ -1632,8 +1821,10 @@ function initSettings() {
   }
 
   $('#btnPickOut').onclick = async () => {
-    const r = await window.pywebview.api.pick_folder();
-    if (r) { $('#sOut').value = r; saveSettings(); }
+    try {
+      const r = await window.pywebview.api.pick_folder();
+      if (r) { $('#sOut').value = r; saveSettings(); }
+    } catch (e) { toast('打开文件夹对话框失败：' + e, 'err'); }
   };
   $('#btnResetSet').onclick = async () => {
     const ok = await confirmDialog({
@@ -1963,7 +2154,12 @@ window.onFileDone = function (d) {
     f.msg = d.ok ? '已完成' : '失败';
     f.errorMsg = d.ok ? '' : (d.error || '未知错误');
   }
-  if (d.outputs && d.outputs.length) S.outputs.push(...d.outputs);
+  if (d.outputs && d.outputs.length) {
+    S.outputs.push(...d.outputs);
+    // 按文件记住自己的产出：自定义输出目录时字幕不在视频旁边，
+    // subsFor 优先用它，避免按视频目录找不到。
+    if (f) f.outputs = d.outputs.slice();
+  }
   // 预览按行缓存：每个文件记住自己的字幕预览。
   // 之前只写全局 S.preview 且仅保留第一份，多文件时点第 2 行起看到的都是第 1 个文件的内容。
   if (f) f.preview = (d.preview || []).slice();
@@ -2007,7 +2203,7 @@ window.onFileDone = function (d) {
     if (ico) ico.parentElement.classList.toggle('done', !!d.ok);
     // 操作区随状态即时更新：预览（成功）/ 重试（失败）按钮在本轮任务内就要可用，
     // 不能等 onJobDone 的整表 renderQueue 才出现（多文件队列过程中会一直点不到）。
-    row.querySelectorAll('.q-pv, .q-re').forEach(b => b.remove());
+    row.querySelectorAll('.q-pv, .q-rv, .q-re').forEach(b => b.remove());
     const xBtn = row.querySelector('.q-x');
     const addBtn = (btn) => { if (xBtn) row.insertBefore(btn, xBtn); else row.appendChild(btn); };
     if (d.ok) {
@@ -2015,6 +2211,11 @@ window.onFileDone = function (d) {
       pv.className = 'q-pv'; pv.dataset.pv = f.id; pv.title = '预览这条的字幕'; pv.textContent = '预览';
       pv.onclick = (e) => { e.stopPropagation(); showPreview(f); };
       addBtn(pv);
+      const rv = document.createElement('button');
+      rv.className = 'q-rv'; rv.dataset.rv = f.id; rv.title = '校对这条字幕（打开工作台）';
+      rv.textContent = '校对';
+      rv.onclick = (e) => { e.stopPropagation(); reviewGate(() => reviewFile(f)); };
+      addBtn(rv);
       const re = document.createElement('button');
       re.className = 'q-re'; re.dataset.re = f.id; re.title = '按当前设置重新生成（覆盖原字幕）';
       re.disabled = S.running;
@@ -2112,8 +2313,8 @@ window.onFatal = function (msg) {
   resetRunUI();
 };
 
-// 拖放：由 Python 侧 WinForms 事件推来真实路径
-// （HTML5 拖放在 pywebview 里拿不到完整路径，只能靠这条通道）
+// 拖放：由 Python 侧原生拖放通道推来真实路径
+// （pywebview 的 DOM drop 拿得到完整路径；拿不到时才走 resolve_dropped 兜底）
 window.onDroppedPaths = function (paths) {
   if (!paths || !paths.length) return;
   addPaths(paths);
@@ -2269,9 +2470,17 @@ window.showCloseConfirm = function () {
 function subsFor(f) {
   if (!f || !f.path) return [];
   const base = baseName(f.path).replace(/\.[^.]+$/, '');
+  // 递归扫描后不同子目录可能有同名视频（lesson1/a.mp4、lesson2/a.mp4）。
+  // 只在**视频所在目录**里找字幕，否则会把别的目录同名文件的字幕一起带进工作台。
+  // 有本文件产出时用它（自定义输出目录场景）；否则退回全局表 + 目录限定
+  const ownOutputs = !!(f.outputs && f.outputs.length);
+  const pool = ownOutputs ? f.outputs : S.outputs;
+  const ownerDir = dirOf(f.path);
   const seen = new Set(), subs = [];
-  S.outputs.forEach(p => {
+  pool.forEach(p => {
     if (!/\.(srt|ass|vtt)$/i.test(p)) return;
+    // 全局表才需要目录隔离；本文件产出已精确归属，不必再按目录筛
+    if (!ownOutputs && ownerDir && dirOf(p) !== ownerDir) return;
     // 必须「视频主名」后紧跟 . 才是这条视频的字幕；用 includes 会把
     // 「第8课」这类前缀相同的其它视频字幕也当成同一条带进工作台。
     const nm = baseName(p);
@@ -2408,23 +2617,20 @@ function reviewGate(fn){
   finally { setTimeout(() => { reviewOpening = false; }, 900); }
 }
 
-// 目的是"对着音轨逐句修正"，所以进入时要带上视频和刚生成的字幕。
-async function openReview() {
-  // 优先用已完成任务的文件；没有就用队列第一个
-  let video = '';
-  const doneFile = S.queue.find(f => f.status === 'done');
-  if (doneFile) video = doneFile.path;
-  else if (S.queue.length) video = S.queue[0].path;
-
-  if (!video) {
-    toast('请先添加一个视频，或在工作台里手动选择文件', 'err');
+// 打开指定文件的校对工作台（队列行「校对」按钮与文件选择器共用）
+async function reviewFile(f) {
+  if (!f || !f.path) { toast('找不到对应的源文件，请重新加入队列', 'err'); return; }
+  if (window.pywebview && window.pywebview.api && window.pywebview.api.file_exists) {
+    let exists = true;
+    try { exists = await window.pywebview.api.file_exists(f.path); } catch (e) {}
+    if (!exists) { toast('文件不存在：' + f.name, 'err'); return; }
   }
-  const subs = subsFor(doneFile || S.queue[0]);
+  const subs = subsFor(f);
   try {
-    const r = await openReviewWithConfirm(video, subs[0] || '', subs);
+    const r = await openReviewWithConfirm(f.path, subs[0] || '', subs);
     if (r && r.ok) {
-      logLine('已打开字幕校对工作台', 'ok');
-      toast('校对工作台已打开（独立窗口）', 'ok');
+      logLine(`已打开字幕校对工作台：${f.name}`, 'ok');
+      toast(`校对工作台已打开：${f.name}`, 'ok');
     } else if (r && r.cancelled) {
       logLine('已取消切换校对会话（工作台有未保存修改）', 'warn');
     } else if (r && r.busy) {
@@ -2435,23 +2641,76 @@ async function openReview() {
   } catch (e) { toast('打开失败：' + e, 'err'); }
 }
 
+// 批量生成后从已完成文件里挑一条。单条时直接进，不打断用户。
+async function openReview() {
+  const done = S.queue.filter(f => f.status === 'done');
+  if (done.length <= 1) {
+    const f = done[0] || S.queue[0];
+    if (!f) { toast('请先添加一个视频，或在工作台里手动选择文件', 'err'); return; }
+    await reviewFile(f);
+    return;
+  }
+  const picked = await pickReviewFile(done);
+  if (picked) await reviewFile(picked);
+}
+
+// 文件选择器：显示子目录，方便递归扫描后区分同名文件
+function pickReviewFile(files) {
+  return new Promise((resolve) => {
+    const list = $('#pickList');
+    $('#pickCnt').textContent = `${files.length} 个已完成`;
+    list.innerHTML = files.map(f => `
+      <div class="pick-item" data-id="${f.id}">
+        <div class="pi-ico">${(f.ext||'').replace('.','').toUpperCase().slice(0,4)||'?'}</div>
+        <div class="pi-main">
+          <div class="pi-name" title="${escapeHtml(f.path)}">${escapeHtml(f.name)}</div>
+          <div class="pi-dir">${f.rel ? '📁 ' + escapeHtml(f.rel) : escapeHtml(dirOf(f.path))}</div>
+        </div>
+        <span class="pi-go">校对 →</span>
+      </div>`).join('');
+    $('#pickMask').classList.add('on');
+    let done = false;
+    const finish = (f) => {
+      if (done) return;
+      done = true;
+      $('#pickMask').classList.remove('on');
+      resolve(f || null);
+    };
+    list.onclick = (e) => {
+      const el = e.target.closest('.pick-item');
+      if (!el) return;
+      finish(files.find(x => x.id === +el.dataset.id) || null);
+    };
+    $('#pickClose').onclick = $('#pickCancel').onclick = () => finish(null);
+    $('#pickMask').onclick = (e) => { if (e.target.id === 'pickMask') finish(null); };
+  });
+}
+
 // ---------- 启动 ----------
+// 纯前端交互（只操作 DOM，不碰 window.pywebview.api）在脚本解析完就立即绑定：
+// pywebview 注入 api 需要时间（WebView2 冷启动可能几百毫秒到数秒），
+// 这段时间窗口已经可见，如果按钮绑定都塞在 boot() 里，点眼睛/切 Tab/点分段
+// 全都没反应，用户会以为界面坏了、只能反复点等它「生效」。
+// 真正依赖 api 的流程（环境探测、恢复设置、事件轮询）仍放在 boot() 等 apiReady。
+function bindLocalUI() {
+  initDrop();
+  initSettings();
+  initPreview();
+  initConfirm();
+  initLog();
+  // 恢复上次的日志抽屉显隐（默认收起，把宽度让给核心操作区）
+  try {
+    toggleLog(localStorage.getItem('subgen_log_open') === '1');
+  } catch (e) { toggleLog(false); }
+}
+bindLocalUI();
+
 // pywebview 注入时机不确定：ready 事件和兜底轮询可能各触发一次 boot，
 // 用一次性标志保证初始化（尤其全局事件监听）只执行一遍，避免快捷键被双注册。
 let booted = false;
 async function boot() {
   if (booted) return;
   booted = true;
-  initDrop();
-  initSettings();
-  initPreview();
-  initConfirm();
-  initLog();
-  // 恢复上次的日志面板显隐
-  try {
-    if (localStorage.getItem('subgen_log_hidden') === '1') toggleLog(false);
-    else toggleLog(true);
-  } catch (e) { toggleLog(true); }
   // 不能把 run 直接当回调：点击事件的 MouseEvent 会被当成 onlyPaths 传进去
   $('#btnRun').onclick = () => run();
   $('#btnCancel').onclick = cancelJob;
@@ -2514,6 +2773,8 @@ async function boot() {
     const env = await withTimeout(window.pywebview.api.get_env(), 8000);
     if (env) {
       envLoaded = true;
+      // 原生拖放通道可用时，drop 处理交给 onDroppedPaths，不弹兜底错误
+      S.nativeDrop = !!env.native_drop;
       const dev = (env.device === 'cuda' ? 'GPU · ' : 'CPU · ')
         + (env.gpu_name || (env.device === 'cuda' ? 'GPU' : 'CPU'));
       if (env.ffmpeg === false) {
@@ -2550,12 +2811,19 @@ async function boot() {
     // 顺序反了的话给 <select> 设值会失败（选项还不存在）
     await loadProviders();
 
-    const st = await window.pywebview.api.load_settings();
-    if (st && Object.keys(st).length) {
-      applySettings(st);
-      toast('已恢复上次设置', 'ok');
-    } else {
+    if (settingsTouched) {
+      // api 就绪前用户已经动过设置（比如切了格式/后端）：跳过恢复旧配置，
+      // 重新起一次 debounce，等下拉都填好后把当前界面值补存一次
+      saveSettings();
       syncVisibility();
+    } else {
+      const st = await window.pywebview.api.load_settings();
+      if (st && Object.keys(st).length) {
+        applySettings(st);
+        toast('已恢复上次设置', 'ok');
+      } else {
+        syncVisibility();
+      }
     }
   } catch (e) {
     syncVisibility();

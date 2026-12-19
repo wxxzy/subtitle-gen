@@ -44,6 +44,11 @@ MEDIA_EXTS = tuple(sorted(VIDEO_EXTS | AUDIO_EXTS))
 # 日志里刷出一大串 "Error while processing"。放在模块级就不会被扫到。
 _WINDOW_HOLDER: dict = {"w": None}
 
+# 原生 DOM 拖放通道是否可用（pywebview 6.x 的 FilesDropped 通道，能拿到真实路径）。
+# 同样放模块级：GuiApi 的公开属性会被 pywebview 递归扫描暴露给 JS，
+# 这个标志不需要暴露成 JS 可调用的方法，只通过 get_env() 带出去即可。
+_NATIVE_DROP: dict = {"on": False}
+
 # 当前任务开始时刻，用于计算总用时（进度事件里带上，界面显示"已用 X"）
 _JOB_T0: list = [0.0]
 
@@ -55,6 +60,24 @@ def set_window(w) -> None:
 
 def get_window():
     return _WINDOW_HOLDER.get("w")
+
+
+def set_native_drop(on: bool) -> None:
+    """登记原生拖放通道是否可用（见 gui_main._bind_native_drop）。"""
+    _NATIVE_DROP["on"] = bool(on)
+
+
+def _dialog_type(kind: str) -> int:
+    """对话框类型常量：优先 pywebview 新 API（FileDialog.*），旧版本回退。
+
+    pywebview 6.x 把 webview.OPEN_DIALOG 等标成了弃用，每用一次都会打一条
+    warning，未来版本还会删掉；新 API 是 webview.FileDialog.OPEN/FOLDER/SAVE。
+    """
+    import webview
+    fd = getattr(webview, "FileDialog", None)
+    if fd is not None and hasattr(fd, kind):
+        return int(getattr(fd, kind))
+    return int(getattr(webview, kind + "_DIALOG"))
 
 
 def _model_cached(repo: str, cache_dir: str) -> bool:
@@ -120,6 +143,9 @@ class GuiApi:
         except Exception:
             pass
         out["version"] = __import__("subgen", fromlist=["__version__"]).__version__
+        # 告诉前端：拖放的真实路径由原生通道（pywebview DOM drop）推来，
+        # 前端 HTML5 drop 监听就别再走 resolve_dropped 兜底（会误报找不到路径）。
+        out["native_drop"] = bool(_NATIVE_DROP["on"])
         return out
 
     # ---------------------------------------------------------- 提醒
@@ -197,7 +223,7 @@ class GuiApi:
         try:
             import webview
             r = get_window().create_file_dialog(
-                webview.OPEN_DIALOG, allow_multiple=True,
+                _dialog_type("OPEN"), allow_multiple=True,
                 file_types=(
                     "媒体文件 (*.mp4;*.mkv;*.mov;*.avi;*.flv;*.wmv;*.webm;*.m4v;*.ts;"
                     "*.mp3;*.wav;*.m4a;*.aac;*.flac;*.ogg;*.opus;*.wma)",
@@ -214,24 +240,44 @@ class GuiApi:
         if not get_window():
             return ""
         try:
-            import webview
-            r = get_window().create_file_dialog(webview.FOLDER_DIALOG)
+            r = get_window().create_file_dialog(_dialog_type("FOLDER"))
             if not r:
                 return ""
             return r[0] if isinstance(r, (list, tuple)) else str(r)
         except Exception:
             return ""
 
-    def list_media(self, folder: str) -> List[str]:
-        """列出目录下的媒体文件（不递归，避免用户误选大目录卡住）。"""
+    def list_media(self, folder: str, recursive: bool = True) -> List[str]:
+        """列出目录下的媒体文件，默认递归子目录。
+
+        递归要有边界，否则用户选了 C:\\ 或一个项目根目录会扫出几万个文件、
+        把界面卡死。所以：跳过常见的缓存/依赖目录、限制深度与文件数。
+        """
         if not folder or not os.path.isdir(folder):
             return []
-        out = []
+
+        # 这些目录里几乎不会有用户想加的媒体，却最容易文件爆炸
+        skip = {
+            ".git", ".svn", ".hg", "__pycache__", ".venv", "venv",
+            "node_modules", ".idea", ".vscode", ".cache", "AppData",
+            "$Recycle.Bin", "System Volume Information", "dist", "build",
+        }
+        max_depth, max_files = 8, 2000
+        root = os.path.abspath(folder)
+        out: List[str] = []
         try:
-            for name in sorted(os.listdir(folder)):
-                p = os.path.join(folder, name)
-                if os.path.isfile(p) and p.lower().endswith(MEDIA_EXTS):
-                    out.append(p)
+            for cur, dirs, files in os.walk(root):
+                depth = cur[len(root):].count(os.sep)
+                if not recursive or depth >= max_depth:
+                    dirs[:] = []      # 不递归：只看根目录；超深：截断
+                dirs[:] = sorted(d for d in dirs if d not in skip and not d.startswith("."))
+                for name in sorted(files):
+                    if name.startswith("."):
+                        continue
+                    if name.lower().endswith(MEDIA_EXTS):
+                        out.append(os.path.join(cur, name))
+                        if len(out) >= max_files:
+                            return out
         except OSError:
             pass
         return out

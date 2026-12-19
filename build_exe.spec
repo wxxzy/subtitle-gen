@@ -28,7 +28,13 @@ a = Analysis(
     [os.path.join(APP, "subgen", "launcher.py")],
     pathex=[APP],
     binaries=binaries,
-    datas=[],                       # webui/bin 由 build_exe.py 复制到 bundle 根
+    # faster_whisper 的 VAD 模型是运行时按路径读的 .onnx，不会被静态分析发现；
+    # 不打包会导致识别阶段报 NO_SUCHFILE（打包后实测踩到）。
+    datas=[
+        (os.path.join(APP, ".venv", "Lib", "site-packages", "faster_whisper", "assets", "silero_vad_v6.onnx"),
+         os.path.join("faster_whisper", "assets")),
+    ],
+    # webui/bin/models 由 复制打包资源.py 复制到 bundle 根
     hiddenimports=[
         "subgen.paths", "subgen.gui_main", "subgen.gui", "subgen.cli",
         "subgen.review", "subgen.audio", "subgen.tasks", "subgen.models",

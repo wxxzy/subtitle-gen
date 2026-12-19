@@ -18,11 +18,11 @@ import time
 from dataclasses import dataclass, field
 from typing import List, Optional, Sequence
 
-from .audio import FFmpeg, is_media_file, is_video
+from .audio import FFmpeg, encoder_label, is_media_file, is_video
 from .engine import TranscribeOptions, Transcriber
 from .formats import write_subtitle
 from .reporter import Cancelled, NullReporter, Reporter
-from .segmenter import build_cues
+from .segmenter import Cue, build_cues
 from .translator import (
     TranslateOptions, lang_label, make_translator, norm_lang, translate_cues,
 )
@@ -221,6 +221,7 @@ class FileResult:
     device: str = ""
     outputs: List[str] = field(default_factory=list)
     burned: str = ""
+    burn_encoder: str = ""   # 实际烧录用的编码器（nvenc / x264 / x265）
     muxed: str = ""
     cleaned: str = ""
     subtitle_preview: List[dict] = field(default_factory=list)
@@ -305,6 +306,131 @@ def build_preview_rows(variants, cues, src_lang_code: str = "",
                 "trans": " ".join(c.trans_lines) if c.trans_lines else "",
             })
     return rows
+
+
+def _is_bilingual_variant(v) -> bool:
+    return "bilingual" in str((v[0] if v else "") or "").lower()
+
+
+def _safe_stem(name: str) -> str:
+    s = "".join("_" if ch in '<>:"/\\|?*' else ch for ch in str(name or ""))
+    return s.strip(" .") or "sub"
+
+
+def bilingual_variant(variants):
+    """返回双语变体；没有现成的双语变体但源/译单语都齐时，现场合成一份。
+
+    用户打开「烧录字幕」时只有译文会被烧进画面（英文字幕不见了），
+    或者只烧了英文原文（旧 bug）——两边都不完整。英语学习类素材默认
+    应该中英同屏：有 `.bilingual` 变体就用它，没有就按 variants 固定
+    的「源在前、译在后」顺序把两份单语按时间轴一一配对合成双语 cue
+    （translate_cues 保证两者条数、时间轴完全一致）。源/译条数对不上
+    时返回 None，调用方退回单语逻辑。
+    """
+    if not variants:
+        return None
+    for v in variants:
+        if _is_bilingual_variant(v):
+            return v
+    mono = [v for v in variants if v and v[1]]
+    if len(mono) < 2:
+        return None
+    src_v, tgt_v = mono[0], mono[-1]
+    if len(src_v[1]) != len(tgt_v[1]):
+        return None
+    both = []
+    for a, b in zip(src_v[1], tgt_v[1]):
+        c = Cue(start=a.start, end=a.end, tokens=list(getattr(a, "tokens", []) or []))
+        c.lines = list(a.lines)
+        c.trans_lines = list(b.lines)
+        both.append(c)
+    src_code = src_v[2] or "src"
+    tgt_code = tgt_v[2] or "tgt"
+    return (f".{src_code}-{tgt_code}.bilingual", both, "")
+
+
+def pick_burn_variant(variants):
+    """挑要烧进画面的那份字幕（返回 variants 里的那一项）。
+
+    优先级：双语（含现场合成的）-> 译文 -> 原文。
+    - 旧逻辑取 out_paths 第一个 .srt（源语言）→ 英文素材只烧了英文；
+    - 只烧译文又会丢掉原文（用户反馈「只有中文一种字幕」）；
+    - 所以只要有源+译两份就烧中英双语，只有译文（如 only_translated）
+      或只有原文（未翻译/翻译失败）时才退回单语。
+    """
+    bi = bilingual_variant(variants)
+    if bi is not None:
+        return bi
+    if not variants:
+        return ("", [], "")
+    usable = [v for v in variants if v and v[1]]
+    return usable[-1] if usable else variants[-1]
+
+
+def variant_label(v) -> str:
+    """烧录/日志用的中文说明：双语 / 中文 / 原文…"""
+    if not v:
+        return "字幕"
+    if _is_bilingual_variant(v):
+        return "双语"
+    lang = str(v[2] or "")
+    if lang:
+        return lang_label(lang) or lang
+    return "原文"
+
+
+def prepare_burn_ass(variant, base_name: str, *, width: int, height: int,
+                     font: str = "Microsoft YaHei", fontsize: int = 0) -> str:
+    """把要烧录的变体渲染成带样式的 ASS（PlayRes=视频分辨率），返回临时文件路径。
+
+    为什么烧 ASS 而不是 SRT：
+      - SRT 没有样式表，libass 套默认 384×288 画布。旧代码写死 FontSize=20，
+        在 720×1280 竖屏上被放大到 ≈89（实测字形高 54px），一行英文几乎
+        撑满屏宽，字大得离谱；
+      - 生成 ASS 时 PlayRes 就是实际分辨率，to_ass() 的 auto_fontsize()
+        按「屏高 4.5%、竖屏还受宽度约束」推算字号，描边/底边距同比例，
+        和校对页预览同一套观感；双语时译文自动小一号（原文在上译文在下）。
+    """
+    suffix, vcues, _lang = variant
+    safe = _safe_stem(f"{base_name}{suffix or ''}")
+    path = os.path.join(tempfile.gettempdir(), f"subgen_burn_{safe}.ass")
+    write_subtitle(path, vcues, "ass", width=width, height=height,
+                   font=font, fontsize=fontsize)
+    return path
+
+
+def build_mux_tracks(variants, mux_tracks, base_name: str, *,
+                     src_lang_code: str = "", detected_lang: str = "") -> list:
+    """准备要封装进 MKV 的字幕轨：默认「中英双语」在第一条，随后各单语轨。
+
+    为什么加双语轨：软字幕默认轨是观众打开文件后直接看到的那条。
+    旧版只放单语轨且默认是英文（后改成中文），用户反馈「softsub 没有字幕」
+    ——不少播放器只自动启用第一条/default 轨，或者用户不会手动切。把
+    「中英双语」放第一条并设为默认，打开即有字幕且中英同屏；想只看某一种
+    语言再切到后面的中文 / English 轨。
+
+    没有翻译（只有原文）时不会加双语轨，退回单语轨并按实际语种标语言。
+    """
+    tracks = []
+    bi = bilingual_variant(variants)
+    if bi is not None:
+        p = os.path.join(tempfile.gettempdir(),
+                         f"subgen_mux_bi_{_safe_stem(base_name)}.srt")
+        write_subtitle(p, bi[1], "srt")
+        tracks.append((p, "und", "中英双语"))
+    tracks.extend(mux_tracks)
+    if not tracks:
+        # 没有单语 SRT 轨（未翻译 / 非 srt 格式）：用要展示的那份兜底
+        fb = pick_burn_variant(variants)
+        p = os.path.join(tempfile.gettempdir(),
+                         f"subgen_mux_{_safe_stem(base_name)}.srt")
+        write_subtitle(p, fb[1], "srt")
+        if _is_bilingual_variant(fb):
+            tracks = [(p, "und", "中英双语")]
+        else:
+            lang = fb[2] or src_lang_code or detected_lang or "und"
+            tracks = [(p, lang)]
+    return tracks
 
 
 # ------------------------------------------------------------------ 单文件
@@ -628,21 +754,30 @@ def run_one(
         # 6) 烧录
         if opts.burn and is_video(src):
             rep.check_cancel()
-            rep.stage("burn", "烧录硬字幕…")
+            # 提前说明用 GPU 加速还是 CPU 软编：CPU 明显更慢，先讲清楚省得以为卡死。
+            # 带上实际分辨率：H.264 + 8K 超 NVENC 单边上限 4096 时只能 CPU，别误报 GPU。
+            try:
+                _vw, _vh = ff.video_size(work_src)
+                _plan = ff.plan_encoder(width=_vw, height=_vh)
+            except Exception:
+                _plan = {"encoder": "x264", "gpu": False}
+            _burn_lbl = encoder_label(_plan.get("encoder", "")) or "CPU 软件编码"
+            rep.stage("burn", f"烧录硬字幕（{_burn_lbl}）…")
+            _burn_t0 = time.time()
             target = vid_base + ".hardburn.mp4"
-            burn_srt = ""
-            for suffix, _vc, _vl in variants:
-                if suffix.endswith(".bilingual"):
-                    cand = os.path.join(vid_out_dir, f"{os.path.basename(base)}{suffix}.srt")
-                    if os.path.isfile(cand):
-                        burn_srt = cand
-                        break
-            if not burn_srt:
-                burn_srt = next((p for p in out_paths if p.endswith(".srt")), "")
-            if not burn_srt:
-                burn_srt = os.path.join(tempfile.gettempdir(), "subgen_burn.srt")
-                write_subtitle(burn_srt, variants[-1][1], "srt")
-            ff.burn(work_src, burn_srt, target, font=opts.font)
+            # 烧哪一份：双语 > 译文 > 原文（旧逻辑取 out_paths 第一个 .srt = 源语言）
+            burn_variant = pick_burn_variant(variants)
+            burn_ass = prepare_burn_ass(
+                burn_variant, os.path.basename(base),
+                width=frame_w, height=frame_h,
+                font=opts.font, fontsize=opts.font_size)
+            rep.log(f"[烧录] 字幕：{variant_label(burn_variant)}"
+                    f" · 画面 {frame_w}×{frame_h}")
+            ff.burn(work_src, burn_ass, target, font=opts.font)
+            res.burn_encoder = getattr(ff, "last_encoder", "")
+            _burn_secs = time.time() - _burn_t0
+            rep.log(f"[烧录] 完成 · {encoder_label(res.burn_encoder) or '编码方式未知'}"
+                    f" · 耗时 {_burn_secs:.1f}s")
             res.burned = os.path.abspath(target)
             res.outputs.append(res.burned)
 
@@ -651,17 +786,12 @@ def run_one(
             rep.check_cancel()
             rep.stage("mux", "封装多轨软字幕…")
             target = vid_base + ".softsub.mkv"
-            tracks = list(mux_tracks)
-            if not tracks:
-                srt = next((p for p in out_paths if p.endswith(".srt")), "")
-                if not srt:
-                    srt = os.path.join(tempfile.gettempdir(), "subgen_mux.srt")
-                    write_subtitle(srt, cues, "srt")
-                tracks = [(srt, src_lang_code or "und")]
-            if len(tracks) > 1:
-                ff.mux_multi(work_src, tracks, target, default_lang=tracks[0][1])
-            else:
-                ff.mux_soft(work_src, tracks[0][0], target, lang=tracks[0][1])
+            # 默认第一条「中英双语」轨（设为默认），后面跟各单语轨可切换
+            tracks = build_mux_tracks(
+                variants, mux_tracks, os.path.basename(base),
+                src_lang_code=src_lang_code,
+                detected_lang=norm_lang(opts.src_lang or res.language) or "")
+            ff.mux_multi(work_src, tracks, target, default_lang=tracks[0][1])
             res.muxed = os.path.abspath(target)
             res.outputs.append(res.muxed)
 

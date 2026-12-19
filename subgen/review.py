@@ -34,9 +34,10 @@ DEFAULT_STYLE: Dict[str, Any] = {
     "shadow": 1,
     "position": "bottom",    # top | center | bottom（粗定位）
     "offset": 0,             # 上下微调，正数上移、负数下移（视频像素）
-    "margin": 0,             # 0 = 自动（画面高度的 5%）
+    "margin": 0,             # 0 = 自动（画面高度的 17%，避开底部进度条）
     # 烧录前把画面等比缩到不超过该高度；0=原尺寸。
-    # 4320×7680 等高分辨率超出 Pascal NVENC 能力，缩到 1920 才能走 GPU 编码。
+    # H.264 NVENC 单边上限 4096（NVIDIA 全系如此），8K 源要保 H.264 + GPU
+    # 就得缩到 ≤4096（1080×1920 / 2160×3840）；要原尺寸请选 hevc。
     "render_max_height": 1920,
     # 合成视频的编码格式：h264（兼容性最好）/ hevc（可原尺寸硬编 8K）
     "render_codec": "h264",
@@ -442,6 +443,32 @@ class ReviewApi:
         except Exception as e:
             return {"ok": False, "error": f"{type(e).__name__}: {e}"}
 
+    def encoder_info(self, codec: str = "h264",
+                     max_height: Optional[int] = None) -> Dict[str, Any]:
+        """合成前预判本次会用 GPU（NVENC）还是 CPU 编码，供界面提前提示。
+
+        max_height: 界面选定的合成分辨率上限（0/None=原尺寸）。带上它和实际
+        视频尺寸才能判断「H.264 + 原尺寸」这类超出 NVENC 单边 4096 上限的情况，
+        否则只能看到编码器可用就误报 GPU。
+        """
+        try:
+            from .audio import FFmpeg, fit_size
+            ff = FFmpeg()
+            w = h = 0
+            with _INIT_LOCK:
+                video = _INIT.get("videoPath", "")
+            if video and os.path.isfile(video):
+                try:
+                    w, h = ff.video_size(video)
+                except Exception:
+                    w = h = 0
+            out_w, out_h = fit_size(w, h, int(max_height or 0))
+            info = ff.plan_encoder(codec=codec or "h264",
+                                   width=out_w, height=out_h)
+            return {"ok": True, **info}
+        except Exception as e:
+            return {"ok": False, "error": f"{type(e).__name__}: {e}"}
+
     def render_progress(self) -> Dict[str, Any]:
         """合成进度快照。percent 为 None 时前端显示已用时（真实进度不可用）。"""
         with _RENDER_LOCK:
@@ -567,6 +594,7 @@ class ReviewApi:
                 "encoder": getattr(ff, "last_encoder", ""),
                 "codec": getattr(ff, "last_codec", use_codec),
                 "size": getattr(ff, "out_size", (0, 0)),
+                "elapsed": round(time.time() - start, 1),
             }
         except Exception as e:
             msg = f"{type(e).__name__}: {e}"
@@ -609,6 +637,15 @@ class ReviewApi:
 
 # ---------------------------------------------------------------- 对话框
 
+def _dialog_type(kind: str) -> int:
+    """对话框类型常量：优先 pywebview 新 API（FileDialog.*），旧版本回退。"""
+    import webview
+    fd = getattr(webview, "FileDialog", None)
+    if fd is not None and hasattr(fd, kind):
+        return int(getattr(fd, kind))
+    return int(getattr(webview, kind + "_DIALOG"))
+
+
 def _pick_file(*file_types: str) -> str:
     """打开文件选择对话框。取窗口引用时容错，避免工作台被孤立。"""
     try:
@@ -616,7 +653,7 @@ def _pick_file(*file_types: str) -> str:
         w = _window()
         if w is None:
             return ""
-        r = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=False,
+        r = w.create_file_dialog(_dialog_type("OPEN"), allow_multiple=False,
                                  file_types=file_types)
         if not r:
             return ""
@@ -632,7 +669,7 @@ def _pick_file_multi(*file_types: str) -> List[str]:
         w = _window()
         if w is None:
             return []
-        r = w.create_file_dialog(webview.OPEN_DIALOG, allow_multiple=True,
+        r = w.create_file_dialog(_dialog_type("OPEN"), allow_multiple=True,
                                  file_types=file_types)
         if not r:
             return []
@@ -645,11 +682,10 @@ def _pick_file_multi(*file_types: str) -> List[str]:
 
 def _save_file(*file_types: str) -> str:
     try:
-        import webview
         w = _window()
         if w is None:
             return ""
-        r = w.create_file_dialog(webview.SAVE_DIALOG, save_filename="字幕.srt",
+        r = w.create_file_dialog(_dialog_type("SAVE"), save_filename="字幕.srt",
                                  file_types=file_types)
         if not r:
             return ""

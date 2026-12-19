@@ -121,6 +121,7 @@ def test_ass_tracks():
 
     # 旧接口不受影响
     from subgen.segmenter import Cue
+    from subgen.formats import auto_margin_v
     legacy = to_ass([Cue(start=0, end=2, lines=["A"], trans_lines=["B"])],
                     width=1920, height=1080)
     chk("旧 to_ass 仍是单 Style", legacy.count("Style: Default") == 1)
@@ -128,7 +129,7 @@ def test_ass_tracks():
     legacy_up = to_ass([Cue(start=0, end=2, lines=["A"])], width=1920, height=1080,
                        style={"position": "bottom", "offset": 40})
     chk("旧 to_ass 也支持微调",
-        margin_of(legacy_up, "Default") == max(12, 1080 // 20) + 40,
+        margin_of(legacy_up, "Default") == auto_margin_v(1080) + 40,
         str(margin_of(legacy_up, "Default")))
 
 
@@ -650,6 +651,7 @@ def test_real_burn():
 
 def test_highres_font_scaling():
     banner("[5] 高分辨率字号归一化（4320x7680 竖屏等）")
+    from subgen.formats import auto_margin_v, AUTO_MARGIN_V_RATIO
 
     def style_of(w, h, fontsize=50, outline=10, offset=1000):
         tracks = [{
@@ -673,12 +675,21 @@ def test_highres_font_scaling():
     chk("低分辨率不缩小（避免新的看不见）", small["size"] == 50, str(small))
     # 微调 offset 是视频原始像素，不应被字号归一化重复放大
     chk("微调 offset 保持原始像素",
-        tall["mv"] == int(7680 * 0.05) + 1000, str(tall["mv"]))
+        tall["mv"] == auto_margin_v(7680) + 1000, str(tall["mv"]))
+
+    # 自动底部边距 = 画面高度 17%（避开播放器进度条/控制栏遮挡）
+    chk("自动边距比例是 17%", AUTO_MARGIN_V_RATIO == 0.17)
+    chk("1080p 自动边距 = 184（旧 54）", auto_margin_v(1080) == 184,
+        str(auto_margin_v(1080)))
+    chk("720×1280 竖屏自动边距 = 218（旧 64）", auto_margin_v(1280) == 218,
+        str(auto_margin_v(1280)))
+    chk("小画面边距有下限 24", auto_margin_v(100) == 24, str(auto_margin_v(100)))
 
     # 预览浮层必须用同一基准，否则「预览对、成片不对」
     html = open(os.path.join(APP, "webui", "review.html"), encoding="utf-8").read()
     chk("浮层用 fontRef=min(1080,vh) 同一基准", "fontRef = Math.min(1080, vh)" in html)
     chk("浮层描边同步基准", "* shownH / fontRef" in html)
+    chk("浮层自动边距同为 17%（与后端一致）", "fontRef * 0.17" in html)
 
 
 def main() -> int:

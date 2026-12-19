@@ -62,10 +62,11 @@ setTimeout(async () => {
     R.style_loaded = !!(S.style && S.style.layers && S.style.layers.trans);
     R.ids_ok = STYLE_IDS.every(id => !!document.getElementById(id));
 
-    // 面板默认收起，点按钮展开
+    // 三栏布局后样式面板常驻右栏，按钮用于切回「样式」tab
     R.panel_hidden = document.getElementById('stylePanel').style.display === 'none';
     document.getElementById('btnToggleStyle').click();
     R.panel_shown = document.getElementById('stylePanel').style.display !== 'none';
+    R.style_tab_on = document.querySelector('#spTabs button[data-tab="style"]').classList.contains('on');
 
     // 改控件 -> S.style 更新 -> 浮层样式跟着变
     R.overlay_size_before = document.getElementById('subOverlaySrc').style.fontSize;
@@ -152,7 +153,8 @@ def main() -> int:
     chk("控件齐全", d.get("ids_ok") is True)
 
     print("\n[2] 面板与实时预览")
-    chk("默认收起", d.get("panel_hidden") is True, str(d.get("panel_hidden")))
+    chk("样式面板常驻（三栏布局）", d.get("panel_hidden") is False, str(d.get("panel_hidden")))
+    chk("按钮切回样式 tab", d.get("style_tab_on") is True, str(d.get("style_tab_on")))
     chk("点击展开", d.get("panel_shown") is True, str(d.get("panel_shown")))
     chk("字体已收集", d.get("collected_font") == "Arial", str(d.get("collected_font")))
     chk("字号已收集", d.get("collected_size") == 40, str(d.get("collected_size")))

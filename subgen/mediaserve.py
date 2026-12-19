@@ -15,6 +15,7 @@ import mimetypes
 import os
 import posixpath
 import re
+import sys
 import threading
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -62,6 +63,26 @@ class _Handler(BaseHTTPRequestHandler):
     # 静音日志，避免刷屏
     def log_message(self, fmt, *args):  # noqa: D102
         pass
+
+    def handle_one_request(self):
+        """读请求行时也要兜住「连接被对端中止」。
+
+        WebView2 会预连接 / 在 seek、关页面、空闲回收时直接断开连接，此时
+        socket 的 readline 会抛 ConnectionAbortedError(10053) 或
+        ConnectionResetError。默认实现不接这个异常，会一路抛到
+        socketserver 打印整段 Traceback —— 连接本来就死了，属于正常现象。
+        """
+        try:
+            super().handle_one_request()
+        except (ConnectionAbortedError, ConnectionResetError,
+                BrokenPipeError, TimeoutError):
+            self.close_connection = True
+
+    def finish(self):
+        try:
+            super().finish()
+        except (ConnectionAbortedError, ConnectionResetError, BrokenPipeError):
+            pass
 
     def _send_file(self, path: str) -> None:
         try:
@@ -145,6 +166,19 @@ class _Handler(BaseHTTPRequestHandler):
         self.do_GET()
 
 
+class _MediaHTTPServer(ThreadingHTTPServer):
+    """静音「客户端已断开」这类预期异常，其余错误照常打印。"""
+
+    daemon_threads = True
+
+    def handle_error(self, request, client_address):
+        exc = sys.exc_info()[1]
+        if isinstance(exc, (ConnectionAbortedError, ConnectionResetError,
+                            BrokenPipeError, TimeoutError)):
+            return
+        super().handle_error(request, client_address)
+
+
 class MediaServer:
     """本地媒体服务。绑定 127.0.0.1，仅本机可访问。"""
 
@@ -156,7 +190,7 @@ class MediaServer:
     def start(self) -> int:
         if self._httpd is not None:
             return self.port
-        self._httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
+        self._httpd = _MediaHTTPServer(("127.0.0.1", 0), _Handler)
         self._httpd.daemon_threads = True
         self.port = self._httpd.server_address[1]
         self._thread = threading.Thread(
